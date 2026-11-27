@@ -81,6 +81,16 @@ export const post = (url, body) => api(url, {
 export const Projects = {
   list: () => get('/api/projects'),
   detail: (name) => get('/api/projects/' + encodeURIComponent(name)),
+
+  /**
+   * 重跑一集里「缺的/失败的」项。
+   *
+   * body.only_bad = true 时只处理人工标成废图的镜，不动其他项 ——
+   * 审核页的「重跑废图」按钮用这个，避免手滑把整集重跑一遍白花钱。
+   */
+  retry: (name, chapter, body) =>
+    post('/api/projects/' + encodeURIComponent(name) + '/' + chapter + '/retry',
+      body || {}),
 };
 
 export const Health = {
@@ -237,4 +247,36 @@ export const Radio = {
 export const Audit = {
   chapter: (name, chapter) =>
     get('/api/audit/' + encodeURIComponent(name) + '/' + chapter),
+};
+
+/**
+ * 废图标记（人工审核）。
+ *
+ * 自动检查抓不到两类问题，只能靠人看：
+ *   1. 结构崩坏 —— IP-Adapter 权重过高时画面变双脸/涂抹块，
+ *      方差检测和切头检测都判合格（实测 6 个 seed 有 1 张完全没脸，照样过关）
+ *   2. 细节漂移 —— 同一角色发色从深青黑变亮青绿，技术上没毛病但观众看得出换人
+ *
+ * 标完之后只需重跑被标的镜，不用整集重跑（一集 40 镜重跑要几十块）。
+ */
+export const Review = {
+  list: (name, chapter) =>
+    get('/api/review/' + encodeURIComponent(name) + '/' + chapter),
+
+  // bad 不传 = 有就取消、没有就标记（前端一次点击用这个）
+  toggle: (name, chapter, shot, body) =>
+    post('/api/review/' + encodeURIComponent(name) + '/' + chapter + '/' + shot,
+      body || {}),
+
+  mark: (name, chapter, shot, reason) =>
+    post('/api/review/' + encodeURIComponent(name) + '/' + chapter + '/' + shot,
+      { bad: true, reason: reason || '' }),
+
+  unmark: (name, chapter, shot) =>
+    post('/api/review/' + encodeURIComponent(name) + '/' + chapter + '/' + shot,
+      { bad: false }),
+
+  clear: (name, chapter) =>
+    api('/api/review/' + encodeURIComponent(name) + '/' + chapter,
+      { method: 'DELETE' }),
 };

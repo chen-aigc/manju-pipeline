@@ -266,6 +266,13 @@ class JsonStore:
                         "        （__setitem__ 返回 None，会静默不保存）"
                     )
 
+                # fn 可能原地改 data（返回同一个对象），也可能返回新对象。
+                # 原来只保存 self._data，导致「返回新 dict」的写法静默丢失。
+                # 现在两种都认：返回了新对象就用新对象。
+                # （2026-11-27 写审核页废图标记时踩到：clear() 返回成功但文件没变）
+                if isinstance(result, dict) and result is not self._data:
+                    self._data = result
+
                 ok = self._save_unlocked()
                 return ok, self._data
 

@@ -3111,26 +3111,65 @@ def export_project_info(name):
         "total_cost": f'{sum(float(r["cost_yuan"] or 0) for r in rows):.4f}',
     }
 @app.post("/api/projects/{name}/{chapter}/retry")
-def retry_failed(name, chapter):
-    """把出错项的状态清掉，重新跑一轮（只补缺的）。"""
+def retry_failed(name, chapter, payload: dict = Body(default={})):
+    """把出错项的状态清掉，重新跑一轮（只补缺的）。
+
+    同时处理「人工标成废图」的镜：
+        审核页标出的废图，状态是 ok（图生成了、画质检查也过了），
+        只是人看着不行。这份接口把它们重置成 pending 才会重跑。
+
+    为什么要带 payload.only_bad：
+        · 默认(false)：既清错误项、也清废图标记（一次补齐所有问题）
+        · true       ：只清废图标记，不动别的
+       前端「重跑废图」按钮用 true，避免手滑把别的也重跑一遍白花钱。
+    """
+    from ..core.review import BadShots
+    from ..core import atomic
+
     d = _chapter_dir(name, chapter)
+    only_bad = bool(payload.get("only_bad"))
     st_path = d / "state.json"
     st = _read_json(st_path, {}) or {}
     items = st.get("items") or {}
+
     n = 0
-    for k, v in items.items():
-        if v.get("status") in ("failed", "degraded", "unknown"):
+    if not only_bad:
+        for k, v in items.items():
+            if v.get("status") in ("failed", "degraded", "unknown"):
+                v["status"] = "pending"
+                n += 1
+
+    # 废图标记 → 对应镜的 image_XX 状态复位
+    bs = BadShots(d)
+    bad_shots = bs.shots()
+    m = 0
+    for shot in sorted(bad_shots):
+        key = "image_%02d" % shot
+        v = items.get(key)
+        if v is None:
+            # 状态里没有这一项（比如只跑了部分阶段），补一条 pending
+            items[key] = {"status": "pending"}
+            m += 1
+        elif v.get("status") != "pending":
             v["status"] = "pending"
-            n += 1
-    if n:
-        from ..core import atomic
+            m += 1
+
+    if n or m:
+        st["items"] = items
         atomic.atomic_write_text(
             st_path, json.dumps(st, ensure_ascii=False, indent=2))
+
+    # 标记在重跑之后就完成了使命，清掉。
+    # 不清的话下次再点「重跑」会把同一批镜反复重跑，白花钱。
+    if bad_shots:
+        bs.clear()
 
     job = manager.submit(name, int(chapter),
                          stages=["image", "video", "audio",
                                  "bgm", "edit", "report"])
-    return {"ok": True, "reset": n, "job": job.to_dict()}
+    return {"ok": True, "reset": n + m, "reset_failed": n,
+            "reset_bad": m, "bad_cleared": len(bad_shots),
+            "job": job.to_dict()}
 
 
 @app.post("/api/projects/{name}/{chapter}/upload")
@@ -3261,6 +3300,92 @@ def get_audit(name, chapter: int):
         "cluster": cluster,
         "characters": chars,
     }
+
+
+# ---------------------------------------------------------------------------
+# 废图标记（人工审核）
+#
+# 为什么需要：自动检查只能抓「方差太低」「切头」这类明显问题。
+# 实测踩过两种它抓不到的：
+#   · 结构崩坏：IP-Adapter 权重过高时画面变双脸/涂抹块，
+#     方差和切头检测都判合格（6 个 seed 里有 1 张完全没脸，照样过关）
+#   · 细节漂移：同一角色发色从深青黑变亮青绿，技术上没毛病但观众一眼看出换人
+# 只能靠人看。标完之后只需重跑被标的镜，不用整集重跑（省钱）。
+#
+# 存储：chapter_XXX/manual_todo/bad_shots.json
+# 不并进 todos.json —— 那是管线自动写的，两个写者会互相覆盖。
+# ---------------------------------------------------------------------------
+
+@app.get("/api/review/{name}/{chapter}")
+def review_list(name, chapter):
+    """读这一集的废图标记。"""
+    from ..core.review import BadShots
+
+    d = _chapter_dir(name, chapter)
+    try:
+        items = BadShots(d).all()
+    except Exception as exc:  # noqa: BLE001
+        # 标记文件坏了不该让审核页整个打不开
+        return {"items": [], "count": 0, "error": str(exc)[:200]}
+    return {"items": items, "count": len(items)}
+
+
+@app.post("/api/review/{name}/{chapter}/{shot_id}")
+def review_toggle(name, chapter, shot_id: int, payload: dict = Body(default={})):
+    """标记 / 取消标记某一镜。
+
+    payload:
+        bad    : true 标记、false 取消；不传则「有就取消、没有就标记」
+        reason : 备注（可选，最长 120 字）
+    """
+    from ..core.review import BadShots
+
+    d = _chapter_dir(name, chapter)
+    if shot_id < 1:
+        raise HTTPException(400, "镜号必须 ≥ 1")
+
+    # 镜号不能超出剧本范围 —— 否则前端一误点就在文件里留垃圾
+    try:
+        script = _read_json(d / "script.json", None)
+        total = len((script or {}).get("shots") or [])
+        if total and shot_id > total:
+            raise HTTPException(400, f"本集只有 {total} 镜，没有第 {shot_id} 镜")
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001
+        pass
+
+    bs = BadShots(d)
+    want = payload.get("bad")
+    reason = payload.get("reason") or ""
+    try:
+        if want is None:
+            marked, items = bs.toggle(shot_id, reason)
+        elif want:
+            items = bs.mark(shot_id, reason)
+            marked = True
+        else:
+            items = bs.unmark(shot_id)
+            marked = False
+    except Exception as exc:  # noqa: BLE001
+        # 落盘失败必须报错，不能让前端以为标上了
+        raise HTTPException(500, f"保存失败：{exc}") from exc
+
+    return {"ok": True, "shot": shot_id, "marked": marked,
+            "items": items, "count": len(items)}
+
+
+@app.delete("/api/review/{name}/{chapter}")
+def review_clear(name, chapter):
+    """清空这一集的全部废图标记。"""
+    from ..core.review import BadShots
+
+    d = _chapter_dir(name, chapter)
+    try:
+        BadShots(d).clear()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(500, f"清空失败：{exc}") from exc
+    return {"ok": True, "items": [], "count": 0}
 
 
 @app.get("/api/memory/{name}")
