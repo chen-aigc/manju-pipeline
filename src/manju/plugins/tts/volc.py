@@ -77,15 +77,14 @@ class VolcTTS(TTSProvider):
             with urllib.request.urlopen(req, timeout=120) as resp:
                 data = json.loads(resp.read().decode("utf-8", "replace"))
         except urllib.error.HTTPError as exc:
-            raise ProviderError("火山 TTS HTTP %s" % exc.code,
+            raise ProviderError(f"火山 TTS HTTP {exc.code}",
                                 provider="volc") from exc
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("火山 TTS 失败：%s" % exc,
+            raise ProviderError(f"火山 TTS 失败：{exc}",
                                 provider="volc") from exc
 
         if data.get("code") not in (3000, 0):
-            raise ProviderError("火山 TTS 返回错误：%s %s"
-                                % (data.get("code"), data.get("message")),
+            raise ProviderError(f'火山 TTS 返回错误：{data.get("code")} {data.get("message")}',
                                 provider="volc")
 
         raw = base64.b64decode(data.get("data") or "")

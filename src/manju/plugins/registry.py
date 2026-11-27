@@ -15,6 +15,11 @@ from pathlib import Path
 
 from . import base
 
+try:
+    from .embedding.base import EmbeddingProvider as _EmbeddingBase
+except Exception:  # noqa: BLE001
+    _EmbeddingBase = object  # type: ignore[misc,assignment]
+
 _REGISTRY = {}          # {kind: {name: cls}}
 _LOADED = False
 
@@ -30,6 +35,8 @@ KINDS = {
     # 扩展能力（可选环节，不影响主流程）
     "scene3d": base.Scene3DProvider,
     "radio": base.RadioProvider,
+    # 记忆层能力：给语义检索提供向量
+    "embedding": _EmbeddingBase,
 }
 
 # 配置项 → 类别
@@ -43,6 +50,7 @@ CONFIG_KEYS = {
     "log": "LOG_PROVIDER",
     "scene3d": "SCENE3D_PROVIDER",
     "radio": "RADIO_PROVIDER",
+    "embedding": "EMBEDDING_PROVIDER",
 }
 
 # 降级链配置项
@@ -57,6 +65,7 @@ FALLBACK_KEYS = {
     # 扩展能力
     "scene3d": "SCENE3D_FALLBACK",
     "radio": "RADIO_FALLBACK",
+    "embedding": "EMBEDDING_FALLBACK",
 }
 
 
@@ -64,7 +73,7 @@ def register(kind, name):
     """装饰器：把实现注册到指定类别。"""
     def deco(cls):
         if kind not in KINDS:
-            raise ValueError("未知插件类别：%s" % kind)
+            raise ValueError(f"未知插件类别：{kind}")
         _REGISTRY.setdefault(kind, {})[name] = cls
         cls.name = name
         return cls
@@ -88,24 +97,24 @@ def load_all(force=False):
             # 子包（script / image / ...）：把里面的模块都导一遍
             sub_dir = pkg_dir / info.name
             try:
-                importlib.import_module("%s.%s" % (__package__, info.name))
+                importlib.import_module(f"{__package__}.{info.name}")
             except Exception as exc:  # noqa: BLE001
-                print("[plugins] 加载包 %s 失败：%r" % (info.name, exc))
+                print(f"[plugins] 加载包 {info.name} 失败：{exc!r}")
                 continue
 
             for sub in pkgutil.iter_modules([str(sub_dir)]):
                 if sub.name.startswith("_"):
                     continue
-                mod = "%s.%s.%s" % (__package__, info.name, sub.name)
+                mod = f"{__package__}.{info.name}.{sub.name}"
                 try:
                     importlib.import_module(mod)
                 except Exception as exc:  # noqa: BLE001
-                    print("[plugins] 加载 %s 失败：%r" % (mod, exc))
+                    print(f"[plugins] 加载 {mod} 失败：{exc!r}")
         else:
             try:
-                importlib.import_module("%s.%s" % (__package__, info.name))
+                importlib.import_module(f"{__package__}.{info.name}")
             except Exception as exc:  # noqa: BLE001
-                print("[plugins] 加载 %s 失败：%r" % (info.name, exc))
+                print(f"[plugins] 加载 {info.name} 失败：{exc!r}")
 
     _LOADED = True
 
@@ -116,18 +125,29 @@ def list_providers(kind):
 
 
 def get_class(kind, name):
+    """按类别 + 名字取插件类。
+
+    Args:
+        kind: 插件类别（script / image / video / tts / bgm / edit / log ...）
+        name: 实现名（doubao / jimeng / ark ...）
+
+    Returns:
+        插件类（还没实例化）。
+
+    Raises:
+        KeyError: 没注册过，错误信息里会列出这个类别下的可用实现。
+    """
     load_all()
     cls = _REGISTRY.get(kind, {}).get(name)
     if cls is None:
-        raise KeyError("未注册的插件：%s/%s（可用：%s）"
-                       % (kind, name, ", ".join(list_providers(kind)) or "无"))
+        raise KeyError(f'未注册的插件：{kind}/{name}（可用：{", ".join(list_providers(kind)) or "无"}）')
     return cls
 
 
 def make(kind, name=None, config=None):
     """创建一个插件实例。name 为空时按配置取。"""
     if kind not in KINDS:
-        raise ValueError("未知插件类别：%s" % kind)
+        raise ValueError(f"未知插件类别：{kind}")
 
     if name is None:
         from .. import config as cfg
@@ -144,8 +164,7 @@ def make(kind, name=None, config=None):
 
     inst = cls(config)
     if not isinstance(inst, KINDS[kind]):
-        raise TypeError("%s/%s 未实现 %s 接口"
-                        % (kind, name, KINDS[kind].__name__))
+        raise TypeError(f"{kind}/{name} 未实现 {KINDS[kind].__name__} 接口")
     return inst
 
 
@@ -169,7 +188,7 @@ def make_chain(kind, config=None):
         try:
             chain.append(make(kind, n, config))
         except KeyError as exc:
-            print("[plugins] 跳过降级项：%s" % exc)
+            print(f"[plugins] 跳过降级项：{exc}")
     return chain
 
 
@@ -181,10 +200,9 @@ def pick(kind, config=None):
             if p.available():
                 return p
         except Exception as exc:  # noqa: BLE001
-            print("[plugins] %s/%s 可用性检查失败：%r" % (kind, p.name, exc))
+            print(f"[plugins] {kind}/{p.name} 可用性检查失败：{exc!r}")
     raise RuntimeError(
-        "类别 %s 没有可用插件（候选：%s）"
-        % (kind, ", ".join(p.name for p in chain) or "无"))
+        f'类别 {kind} 没有可用插件（候选：{", ".join(p.name for p in chain) or "无"}）')
 
 
 def _default_of(kind):

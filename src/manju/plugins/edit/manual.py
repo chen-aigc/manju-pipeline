@@ -14,7 +14,7 @@ import shutil
 import time
 from pathlib import Path
 
-from ..base import EditProvider, EditResult, ProviderError
+from ..base import EditProvider, EditResult
 from ..registry import register
 from ...core import atomic, integrity
 from ...core.cost import Cost
@@ -49,13 +49,12 @@ class ManualEdit(EditProvider):
         manual_dir.mkdir(parents=True, exist_ok=True)
 
         pack = chapter_dir / "pack"
-        out = chapter_dir / ("chapter_%03d.mp4"
-                             % self._chapter_no(chapter_dir))
+        out = chapter_dir / (f"chapter_{self._chapter_no(chapter_dir):03d}.mp4")
 
         final = self._find_final(chapter_dir)
         if final is not None:
             atomic.atomic_copy(final, out)
-            print("[剪辑/人工] 已接入人工成片：%s" % final.name)
+            print(f"[剪辑/人工] 已接入人工成片：{final.name}")
             return EditResult(video=out, pack_dir=pack if pack.exists() else None,
                               cost=Cost.zero(), elapsed=time.time() - t0)
 
@@ -63,7 +62,7 @@ class ManualEdit(EditProvider):
         self._export_pack(chapter_dir, shots, audio, bgm, srt, pack)
         self._write_guide(pack)
 
-        print("[剪辑/人工] 已导出素材包：%s" % pack)
+        print(f"[剪辑/人工] 已导出素材包：{pack}")
         print("          剪好后把成片放到 manual/final.mp4，再重跑一次即可")
 
         # 半自动：如果开了 half_auto，顺便出一版自动初剪给人做底
@@ -76,7 +75,7 @@ class ManualEdit(EditProvider):
                 print("[剪辑/人工] 同时生成了一版自动初剪，可在其基础上修改")
                 return res
             except Exception as exc:  # noqa: BLE001
-                print("[剪辑/人工] 自动初剪失败（不影响素材包）：%s" % exc)
+                print(f"[剪辑/人工] 自动初剪失败（不影响素材包）：{exc}")
 
         return EditResult(video=None, pack_dir=pack, cost=Cost.zero(),
                           elapsed=time.time() - t0)
@@ -98,16 +97,16 @@ class ManualEdit(EditProvider):
 
         for shot in shots:
             idx = int(shot["index"])
-            img = chapter_dir / "images" / ("shot_%02d.png" % idx)
+            img = chapter_dir / "images" / (f"shot_{idx:02d}.png")
             if not img.exists():
                 continue
-            dst = pack / "shots" / ("shot_%02d.mp4" % idx)
+            dst = pack / "shots" / (f"shot_{idx:02d}.mp4")
             dur = float(shot.get("_duration") or 2.0)
             sub = (shot.get("sub_shots") or [{}])[0]
             try:
                 _video.make_shot_clip(img, max(0.5, dur), dst, sub=sub)
             except Exception as exc:  # noqa: BLE001
-                print("[剪辑/人工] 镜头 %d 导出失败：%s" % (idx, exc))
+                print(f"[剪辑/人工] 镜头 {idx} 导出失败：{exc}")
 
         if audio and Path(audio).exists():
             shutil.copyfile(audio, pack / "audio" / "voice.mp3")
@@ -121,9 +120,7 @@ class ManualEdit(EditProvider):
         for shot in shots:
             for sub in shot.get("sub_shots") or []:
                 d = float(sub.get("duration") or 0)
-                lines.append("%s,%.3f,%.3f,%s,%s" % (
-                    sub.get("index"), t, d, shot.get("shot_type", ""),
-                    (sub.get("display") or "").replace(",", "，")))
+                lines.append(f'{sub.get("index")},{t:.3f},{d:.3f},{shot.get("shot_type", "")},{(sub.get("display") or "").replace(",", "，")}')
                 t += d
         atomic.atomic_write_text(pack / "timeline.csv", "\n".join(lines))
 

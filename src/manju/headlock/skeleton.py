@@ -1,3 +1,4 @@
+from pathlib import Path
 # -*- coding: utf-8 -*-
 """生成"只含头部"的 OpenPose 骨架图
 
@@ -15,6 +16,7 @@ import os
 import sys
 
 from PIL import Image, ImageDraw
+from .. import config
 
 # OpenPose 标准配色（只用到这些点）
 C = {
@@ -137,13 +139,13 @@ if __name__ == '__main__':
         os.path.abspath(__file__)))))
     from manju.headlock.profile import get_profile, describe
 
-    OUT = r'D:\deepseek文件区\manju\_头锁骨架'
+    OUT = str(Path(config.ROOT) / "_头锁骨架")
     os.makedirs(OUT, exist_ok=True)
     for st in ("远景", "中景", "近景", "特写"):
         for cnt in (1, 2):
             p = get_profile(st, cnt)
-            name = '%s_%d人.png' % (st, cnt)
+            name = f"{st}_{cnt}人.png"
             make_skeleton(p, out_path=os.path.join(OUT, name))
-            print('  %-6s %s' % (name, describe(p)))
+            print(f"  {name:<6} {describe(p)}")
     print()
     print('输出:', OUT)

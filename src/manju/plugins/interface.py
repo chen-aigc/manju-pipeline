@@ -40,7 +40,7 @@ pacing 约定：
     收到取消请求时抛 ProviderError(retryable=False, message="已取消")
 """
 from dataclasses import dataclass
-from typing import Optional, Union, Tuple, List, Dict, Any
+from typing import Optional, Union, Tuple, List
 
 
 # ---------------------------------------------------------------- 类型别名
@@ -155,7 +155,7 @@ def check_provider(cls, kind):
     # 3. 按环节检查主方法
     spec = SPECS.get(kind)
     if not spec:
-        errors.append("未知环节：%s" % kind)
+        errors.append(f"未知环节：{kind}")
         return errors
 
     method_map = {
@@ -170,7 +170,7 @@ def check_provider(cls, kind):
     if mname:
         fn = getattr(cls, mname, None)
         if fn is None:
-            errors.append("缺少 %s() 方法" % mname)
+            errors.append(f"缺少 {mname}() 方法")
         else:
             try:
                 sig = inspect.signature(fn)
@@ -190,7 +190,7 @@ def check_provider(cls, kind):
                           sig.parameters[p].kind not in (sig.parameters[p].VAR_KEYWORD,)]
                 missing = [n for n in expect_names if n not in actual]
                 if missing:
-                    errors.append("%s() 缺少参数：%s" % (mname, ", ".join(missing)))
+                    errors.append(f'{mname}() 缺少参数：{", ".join(missing)}')
                 # 额外参数只要带默认值就算兼容
                 optional_names = set(spec.get("optional") or {})
                 extra = [n for n in actual if n not in expect_names]
@@ -198,8 +198,7 @@ def check_provider(cls, kind):
                               if n not in optional_names
                               and sig.parameters[n].default is inspect.Parameter.empty]
                 if no_default:
-                    errors.append("%s() 多了无默认值的参数：%s"
-                                  % (mname, ", ".join(no_default)))
+                    errors.append(f'{mname}() 多了无默认值的参数：{", ".join(no_default)}')
             except (ValueError, TypeError):
                 pass
 
@@ -224,12 +223,12 @@ def check_all(kinds=None):
         except Exception:  # noqa: BLE001
             continue
         for name in names:
-            key = "%s/%s" % (kind, name)
+            key = f"{kind}/{name}"
             try:
                 cls = get_class(kind, name)
                 results[key] = check_provider(cls, kind)
             except Exception as exc:  # noqa: BLE001
-                results[key] = ["加载失败：%r" % exc]
+                results[key] = [f"加载失败：{exc!r}"]
     return results
 
 
@@ -242,13 +241,13 @@ def report(kinds=None):
     for key in sorted(results):
         errs = results[key]
         if not errs:
-            lines.append("  ✅ %-24s" % key)
+            lines.append(f"  ✅ {key:<24}")
             ok += 1
         else:
-            lines.append("  ❌ %-24s" % key)
+            lines.append(f"  ❌ {key:<24}")
             for e in errs:
-                lines.append("       - %s" % e)
+                lines.append(f"       - {e}")
             bad += 1
     lines.append("")
-    lines.append("  通过 %d / %d" % (ok, ok + bad))
+    lines.append(f"  通过 {ok} / {ok + bad}")
     return "\n".join(lines)

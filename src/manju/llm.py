@@ -173,6 +173,8 @@ SYSTEM_PROMPT = """你是一位资深竖屏短剧导演兼分镜师，把小说�
       "depth": "前后景分层（英文短语 10 词内）：foreground 落叶, midground 女子, background 塔门",
       "prop": "本镜头出现的关键道具（没有写空字符串）",
       "characters": ["出场角色名"],
+      "sfx": "本镜需要的音效提示（中文，用顿号分隔，2~4 个）：刀刺入、闷响 / 心跳、静默 / 风雪声、脚步。没有写空字符串",
+      "transition": "本镜结尾的转场方式（四选一）：硬切 / 淡入 / 淡出 / 划过",
       "character_state": {
         "角色名": {
           "clothing": "该角色本镜的服装（中文 10 字内）：青绿交领汉服/月白长衫/黑甲/白披风",
@@ -230,7 +232,7 @@ def chat(messages, temperature=0.8, max_tokens=None, json_mode=True, retries=3):
                 detail = exc.read(400).decode("utf-8", "replace")
             except Exception:  # noqa: BLE001
                 pass
-            last_err = "HTTP %s：%s" % (exc.code, detail[:200])
+            last_err = f"HTTP {exc.code}：{detail[:200]}"
             # 4xx（除 429）不重试
             if 400 <= exc.code < 500 and exc.code != 429:
                 raise LLMError(last_err)
@@ -240,7 +242,7 @@ def chat(messages, temperature=0.8, max_tokens=None, json_mode=True, retries=3):
         if attempt < retries:
             time.sleep(min(8, 2 ** attempt))
 
-    raise LLMError("调用失败（重试 %d 次）：%s" % (retries, last_err))
+    raise LLMError(f"调用失败（重试 {retries} 次）：{last_err}")
 
 
 def _extract_json(text):
@@ -290,18 +292,16 @@ def _extract_json(text):
                 data = json.loads(repaired)
                 # 重要：截断修复会丢数据，必须显式警告
                 lost = len(src) - len(repaired)
-                print("[LLM] ⚠️ JSON 被截断，已修复（丢弃约 %d 字符）" % lost)
+                print(f"[LLM] ⚠️ JSON 被截断，已修复（丢弃约 {lost} 字符）")
                 if isinstance(data, dict):
                     shots = data.get("shots")
                     if isinstance(shots, list):
-                        print("[LLM] ⚠️ 修复后只剩 %d 个镜头"
-                              "（可能不完整，建议重跑）" % len(shots))
+                        print(f"[LLM] ⚠️ 修复后只剩 {len(shots)} 个镜头（可能不完整，建议重跑）")
                 return data
             except Exception:  # noqa: BLE001
                 pass
 
-    raise LLMError("无法解析 JSON（长度 %d）：%s … %s"
-                   % (len(t), t[:200], t[-100:]))
+    raise LLMError(f"无法解析 JSON（长度 {len(t)}）：{t[:200]} … {t[-100:]}")
 
 
 def _repair_truncated_json(src):
@@ -447,23 +447,16 @@ def generate_script(source_text, memory, chapter=None, target_shots=70):
         if ctx:
             user.append(ctx)
         if prev_tail:
-            user.append("【上一集结尾】\n%s\n（本章开头请从这里自然承接，不要跳跃）"
-                        % prev_tail)
+            user.append(f"【上一集结尾】\n{prev_tail}\n（本章开头请从这里自然承接，不要跳跃）")
         user.append("【本章要改编的内容】\n%s" % (source_text or "").strip())
 
         if len(shot_plan) == 1:
-            user.append("【要求】写第 %d 集，分镜数量 %d 个左右，严格按要求输出 JSON。"
-                        % (ch, want))
+            user.append(f"【要求】写第 {ch} 集，分镜数量 {want} 个左右，严格按要求输出 JSON。")
         else:
             already = "、".join(str(s.get("narration") or s.get("scene") or "")
                                for s in all_shots[-3:]) or "（无）"
             user.append(
-                "【分批要求】这是一集 %d 个镜头的拆分任务，本批只写 **第 %d~%d 个镜头**"
-                "（共 %d 个）。index 必须从 %d 连续编到 %d。\n"
-                "【前情】本批之前已有的最后几个镜头：%s\n"
-                "【注意】不要重复前面写过的内容，直接接着往下演。"
-                "只输出这一批的 shots 数组，JSON 结构不变。"
-                % (want, lo, hi, hi - lo + 1, lo, hi, already))
+                f"【分批要求】这是一集 {want} 个镜头的拆分任务，本批只写 **第 {lo}~{hi} 个镜头**（共 {hi - lo + 1} 个）。index 必须从 {lo} 连续编到 {hi}。\n【前情】本批之前已有的最后几个镜头：{already}\n【注意】不要重复前面写过的内容，直接接着往下演。只输出这一批的 shots 数组，JSON 结构不变。")
 
         content, usage = chat([
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -475,13 +468,13 @@ def generate_script(source_text, memory, chapter=None, target_shots=70):
 
         part = _extract_json(content)
         if part is None:
-            raise LLMError("剧本生成失败：第 %d~%d 镜的返回不是合法 JSON" % (lo, hi))
+            raise LLMError(f"剧本生成失败：第 {lo}~{hi} 镜的返回不是合法 JSON")
 
         if head is None:
             head = part
         shots = part.get("shots") or []
         if not shots:
-            raise LLMError("剧本生成失败：第 %d~%d 镜没有返回分镜" % (lo, hi))
+            raise LLMError(f"剧本生成失败：第 {lo}~{hi} 镜没有返回分镜")
         # 重新编号，防止模型自己乱编
         for i, s in enumerate(shots):
             s["index"] = lo + i
@@ -495,7 +488,7 @@ def generate_script(source_text, memory, chapter=None, target_shots=70):
     data = dict(head or {})
     data["chapter"] = ch
     data["shots"] = all_shots
-    data.setdefault("title", "第%d集" % ch)
+    data.setdefault("title", f"第{ch}集")
     data["summary"] = summary
     data["new_foreshadowing"] = foreshadow
     data["character_updates"] = char_updates
@@ -504,8 +497,7 @@ def generate_script(source_text, memory, chapter=None, target_shots=70):
         raise LLMError("模型没有返回任何分镜")
 
     if len(shot_plan) > 1:
-        print("[剧本] 分 %d 批生成，共 %d 个镜头"
-              % (len(shot_plan), len(all_shots)))
+        print(f"[剧本] 分 {len(shot_plan)} 批生成，共 {len(all_shots)} 个镜头")
 
     return data, usage_total
 
@@ -514,8 +506,7 @@ def summarize(text, max_chars=200):
     """把一章内容压成摘要（用于滚动记忆）。"""
     content, _ = chat([
         {"role": "system",
-         "content": "你是剧情编辑。把下面这集剧情压缩成不超过 %d 字的中文摘要，"
-                    "只保留关键事件和人物状态变化，不要评价、不要分点。" % max_chars},
+         "content": f"你是剧情编辑。把下面这集剧情压缩成不超过 {max_chars} 字的中文摘要，只保留关键事件和人物状态变化，不要评价、不要分点。"},
         {"role": "user", "content": text[:6000]},
     ], json_mode=False, temperature=0.3, max_tokens=500)
     return content.strip()

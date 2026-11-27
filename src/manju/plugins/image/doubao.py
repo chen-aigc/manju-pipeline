@@ -101,7 +101,7 @@ class DoubaoImage(ImageProvider):
                 return SIZES[size]
             # 或者是 (w, h) 元组
             if isinstance(size, (tuple, list)) and len(size) == 2:
-                return "%dx%d" % (int(size[0]), int(size[1]))
+                return f"{int(size[0])}x{int(size[1])}"
         cfg_size = getattr(config, "DOUBAO_IMAGE_SIZE", "1080x1920")
         if cfg_size in SIZES:
             return SIZES[cfg_size]
@@ -143,9 +143,7 @@ class DoubaoImage(ImageProvider):
             body = exc.read().decode("utf-8", "replace")[:500]
             if "ModelNotOpen" in body:
                 raise ProviderError(
-                    "模型没开通：请在方舟控制台「开通管理」里开通 %s\n"
-                    "  （控制台能查到模型 ≠ 已开通，必须点「开通」）"
-                    % self._model(),
+                    f"模型没开通：请在方舟控制台「开通管理」里开通 {self._model()}\n  （控制台能查到模型 ≠ 已开通，必须点「开通」）",
                     provider="doubao", retryable=False) from exc
             if "InvalidParameter" in body and "watermark" in body:
                 # watermark 字段不支持，去掉重试一次
@@ -153,11 +151,11 @@ class DoubaoImage(ImageProvider):
                                      {k: v for k, v in (payload or {}).items()
                                       if k != "watermark"}, timeout)
             raise ProviderError(
-                "豆包 HTTP %s：%s" % (exc.code, body),
+                f"豆包 HTTP {exc.code}：{body}",
                 provider="doubao",
                 retryable=exc.code in (429, 500, 502, 503, 504)) from exc
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("豆包请求失败：%s" % exc,
+            raise ProviderError(f"豆包请求失败：{exc}",
                                 provider="doubao") from exc
 
     # ---------------- 自检（不花钱） ----------------
@@ -179,12 +177,10 @@ class DoubaoImage(ImageProvider):
         if want not in ids:
             near = [i for i in ids if "seedream" in i.lower()]
             if near:
-                return False, ("模型 %s 不在账号可用列表里；可用的是：%s"
-                               % (want, ", ".join(near[:6])))
+                return False, (f'模型 {want} 不在账号可用列表里；可用的是：{", ".join(near[:6])}')
             return False, "账号未列出任何 seedream 模型，可能没开通"
 
-        return True, "Key 可用（model=%s size=%s 单价 %.2f 元/张）" % (
-            self._model(), self._size(), self._price())
+        return True, f"Key 可用（model={self._model()} size={self._size()} 单价 {self._price():.2f} 元/张）"
 
     def list_models(self):
         """列出账号可用的 seedream 模型。"""
@@ -204,8 +200,7 @@ class DoubaoImage(ImageProvider):
             ext = p.suffix.lower().lstrip(".") or "png"
             if ext == "jpg":
                 ext = "jpeg"
-            return "data:image/%s;base64,%s" % (
-                ext, base64.b64encode(raw).decode("ascii"))
+            return f'data:image/{ext};base64,{base64.b64encode(raw).decode("ascii")}'
         # 已经是 URL
         return str(image)
 
@@ -258,8 +253,7 @@ class DoubaoImage(ImageProvider):
         # 解析返回
         items = data.get("data") or []
         if not items:
-            raise ProviderError("豆包没有返回图片数据：%s"
-                                % str(data)[:300], provider="doubao")
+            raise ProviderError(f"豆包没有返回图片数据：{str(data)[:300]}", provider="doubao")
 
         item = items[0]
         url = item.get("url") or ""
@@ -277,8 +271,7 @@ class DoubaoImage(ImageProvider):
             atomic.atomic_write_bytes(out_path, raw,
                                       verify=integrity.validate_image)
         else:
-            raise ProviderError("豆包返回既没有 url 也没有 b64_json：%s"
-                                % str(item)[:300], provider="doubao")
+            raise ProviderError(f"豆包返回既没有 url 也没有 b64_json：{str(item)[:300]}", provider="doubao")
 
         return ImageResult(
             path=out_path,
@@ -298,7 +291,7 @@ class DoubaoImage(ImageProvider):
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.read()
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("下载豆包图片失败：%s" % exc,
+            raise ProviderError(f"下载豆包图片失败：{exc}",
                                 provider="doubao") from exc
 
     def head_ok(self, path):

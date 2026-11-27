@@ -2,10 +2,8 @@
 """用 drawtext 绘制字幕（不依赖 libass，避免字体加载失败）。"""
 import re
 import subprocess
-import tempfile
 from pathlib import Path
 
-from . import config
 from .tts import ffmpeg_path
 from .video import best_encoder
 
@@ -53,8 +51,6 @@ def burn_with_drawtext(video_path, srt_path, out_path,
     if not entries:
         return None
 
-    W, H = config.VIDEO_W, config.VIDEO_H
-
     # 字体文件优先指定，避免 ffmpeg 找不到系统字体
     font_file = None
     for fp in (r"C:\Windows\Fonts\msyhbd.ttc",
@@ -68,18 +64,17 @@ def burn_with_drawtext(video_path, srt_path, out_path,
     for start, end, text in entries:
         if not text.strip():
             continue
-        e = _esc(text)
         parts = [
-            "fontsize=%d" % fontsize,
-            "fontcolor=%s" % color,
+            f"fontsize={fontsize}",
+            f"fontcolor={color}",
             "bordercolor=black",
-            "borderw=%d" % border,
+            f"borderw={border}",
             "x=(w-text_w)/2",
             "y=h-300",
-            "enable='between(t,%.3f,%.3f)'" % (start, end),
+            f"enable='between(t,{start:.3f},{end:.3f})'",
         ]
         if font_file:
-            parts.insert(0, "fontfile='%s'" % font_file)
+            parts.insert(0, f"fontfile='{font_file}'")
         # 单行显示：超过 12 字就压缩字号，不换行
         one_line = text.replace("\n", " ").strip()
         if len(one_line) > 12:
@@ -87,7 +82,7 @@ def burn_with_drawtext(video_path, srt_path, out_path,
             p2 = list(parts)
             for idx, x in enumerate(p2):
                 if x.startswith("fontsize="):
-                    p2[idx] = "fontsize=%d" % int(fontsize * shrink)
+                    p2[idx] = f"fontsize={int(fontsize * shrink)}"
             filters.append("drawtext=text='%s':%s" % (_esc(one_line), ":".join(p2)))
         else:
             filters.append("drawtext=text='%s':%s" % (_esc(one_line), ":".join(parts)))
@@ -110,7 +105,7 @@ def burn_with_drawtext(video_path, srt_path, out_path,
     r = subprocess.run(cmd, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=3600)
     if r.returncode != 0:
-        print("[字幕] drawtext 失败：%s" % (r.stderr or "")[-600:])
+        print(f'[字幕] drawtext 失败：{(r.stderr or "")[-600:]}')
         return None
     return Path(out_path)
 

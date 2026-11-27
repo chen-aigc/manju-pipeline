@@ -74,9 +74,8 @@ class Job:
     @property
     def title(self):
         if len(self.chapters) > 1:
-            return "%s 第%d-%d集" % (self.project, self.chapters[0],
-                                     self.chapters[-1])
-        return "%s 第%d集" % (self.project, self.chapter)
+            return f"{self.project} 第{self.chapters[0]}-{self.chapters[-1]}集"
+        return f"{self.project} 第{self.chapter}集"
 
     @property
     def effective_priority(self):
@@ -174,7 +173,7 @@ class JobManager:
                 j.finished_at = item.get("finished_at", "")
                 self.jobs[j.id] = j
         except Exception as exc:  # noqa: BLE001
-            print("[jobs] 读取历史失败：%r" % (exc,))
+            print(f"[jobs] 读取历史失败：{exc!r}")
 
     def _save(self):
         with self._save_lock:
@@ -191,13 +190,13 @@ class JobManager:
                         self._jobs_file,
                         json.dumps(data, ensure_ascii=False, indent=2))
             except Exception as exc:  # noqa: BLE001
-                print("[jobs] 保存失败：%r" % (exc,))
+                print(f"[jobs] 保存失败：{exc!r}")
 
     # ---------------- 调度 ----------------
     def _start_dispatchers(self):
         for i in range(self.max_concurrent):
             t = threading.Thread(target=self._dispatch_loop,
-                                 name="job-disp-%d" % i, daemon=True)
+                                 name=f"job-disp-{i}", daemon=True)
             t.start()
 
     def _sort_queue(self):
@@ -265,7 +264,7 @@ class JobManager:
                                 stages=job.stages or [],
                                 chapters=job.chapters)
         except Exception as exc:  # noqa: BLE001
-            print("[jobs] runtime 登记失败：%r" % exc)
+            print(f"[jobs] runtime 登记失败：{exc!r}")
 
         self._save()
 
@@ -286,7 +285,7 @@ class JobManager:
                     job.project, ch,
                     source_text=job.source_text,
                     target_shots=job.target_shots,
-                    providers=job.providers,
+                    providers=dict(job.providers) if job.providers else None,
                     project_dir=self.projects_dir / job.project,
                     cancel_event=job._cancel,
                     on_stage=self._make_progress_cb(job, idx, n_ch, n_st),
@@ -306,9 +305,17 @@ class JobManager:
                 try:
                     res = orc.run(stages=job.stages)
                 except Exception as exc:  # noqa: BLE001
-                    job.error = "第%d集：%s" % (ch, exc)
-                    print("[jobs] 第%d集失败：%s"
-                          % (ch, traceback.format_exc()[-600:]))
+                    # 熔断触发：说明账号欠费/服务挂了，继续跑下一集只会继续失败。
+                    # 直接中止整个任务，并把原因写清楚给人看。
+                    from ..core.circuit import CircuitOpen as _CO
+                    if isinstance(exc, _CO):
+                        job.error = str(exc)[:500]
+                        job.status = "failed"
+                        all_ok = False
+                        print(f"[jobs] ⚠️ {exc}，中止整个任务")
+                        break
+                    job.error = f"第{ch}集：{exc}"
+                    print(f"[jobs] 第{ch}集失败：{traceback.format_exc()[-600:]}")
                     all_ok = False
                     continue
 
@@ -349,7 +356,7 @@ class JobManager:
                     pass
             job.result = {
                 "chapters": len(job.results),
-                "cost_total": "%.4f" % total_cost,
+                "cost_total": f"{total_cost:.4f}",
                 "results": job.results,
             }
 
@@ -365,7 +372,7 @@ class JobManager:
         except Exception as exc:  # noqa: BLE001
             job.status = "failed"
             job.error = str(exc)[:500]
-            print("[jobs] %s 失败：%s" % (job.id, traceback.format_exc()[-800:]))
+            print(f"[jobs] {job.id} 失败：{traceback.format_exc()[-800:]}")
         finally:
             job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
             job.finished_ts = time.time()
@@ -397,6 +404,25 @@ class JobManager:
     # ---------------- 查询 ----------------
     def get(self, job_id):
         return self.jobs.get(job_id)
+
+    def delete(self, job_id):
+        """删除一条任务记录（内存 + 磁盘）。
+
+        正在跑的不能删 —— 先取消，等它停下来再删。
+        返回 (ok, reason)。
+        """
+        with self._lock:
+            j = self.jobs.get(job_id)
+            if j is None:
+                return False, "任务不存在"
+            if j.status in ("queued", "running", "pending"):
+                return False, "任务还在跑，先取消再删"
+            del self.jobs[job_id]
+            # _running_ids 是 list 不是 set，用 discard 会 AttributeError
+            if job_id in self._running_ids:
+                self._running_ids.remove(job_id)
+        self._save()
+        return True, ""
 
     def list(self, limit=50):
         with self._lock:
@@ -439,7 +465,7 @@ class JobManager:
             if not j:
                 return False, "任务不存在"
             if j.status not in ("queued", "running"):
-                return False, "任务已结束（%s）" % j.status
+                return False, f"任务已结束（{j.status}）"
 
             j.cancel()
             if j.status == "queued" and job_id in self._queue:
@@ -458,18 +484,17 @@ class JobManager:
     def set_priority(self, job_id, priority):
         """调整排队中任务的优先级。"""
         if priority not in PRIORITY:
-            return False, "未知优先级：%s（可选：%s）" % (
-                priority, ", ".join(PRIORITY.keys()))
+            return False, f'未知优先级：{priority}（可选：{", ".join(PRIORITY.keys())}）'
         with self._cond:
             j = self.jobs.get(job_id)
             if not j:
                 return False, "任务不存在"
             if j.status != "queued":
-                return False, "只能调整排队中的任务（当前：%s）" % j.status
+                return False, f"只能调整排队中的任务（当前：{j.status}）"
             j.priority = priority
             self._refresh_positions()
         self._save()
-        return True, "已调整为 %s" % priority
+        return True, f"已调整为 {priority}"
 
     def set_max_concurrent(self, n):
         """动态调整并发数（只影响新启动的调度线程）。"""
@@ -479,8 +504,7 @@ class JobManager:
         # 新增调度线程
         for i in range(old, n):
             t = threading.Thread(target=self._dispatch_loop,
-                                 name="job-disp-%d" % i, daemon=True)
+                                 name=f"job-disp-{i}", daemon=True)
             t.start()
         self._save()
-        return True, "并发数 %d -> %d（新加 %d 个调度线程）" % (
-            old, n, max(0, n - old))
+        return True, f"并发数 {old} -> {n}（新加 {max(0, n - old)} 个调度线程）"

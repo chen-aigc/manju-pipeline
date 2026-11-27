@@ -37,7 +37,7 @@ class EdgeTTS(TTSProvider):
             _tts.synthesize(text, voice or _tts.voice_for("旁白"),
                             out, rate=rate, pitch=pitch)
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("配音失败：%s" % exc, provider="edge") from exc
+            raise ProviderError(f"配音失败：{exc}", provider="edge") from exc
 
         dur = _tts.probe_duration(out)
         return TTSResult(Path(out), duration=dur, cost=Cost.zero(),

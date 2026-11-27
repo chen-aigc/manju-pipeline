@@ -45,7 +45,7 @@ class ComfyUIImage(ImageProvider):
                 keep_seed_on_retry=bool(keep_seed_on_retry),
             )
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("出图失败：%s" % exc, provider="comfyui") from exc
+            raise ProviderError(f"出图失败：{exc}", provider="comfyui") from exc
 
         si = _LOCAL_ACC.add(_PER_IMAGE_YUAN)
         return ImageResult(path=path, seed=used_seed, attempts=tries,

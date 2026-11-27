@@ -58,7 +58,7 @@ class ManualVideo(VideoProvider):
         if not self.todo_path:
             return None
         for ext in (".mp4", ".mov"):
-            cand = self.videos_dir / ("shot_%02d%s" % (int(shot_index), ext))
+            cand = self.videos_dir / (f"shot_{int(shot_index):02d}{ext}")
             if cand.exists():
                 return cand
         return None

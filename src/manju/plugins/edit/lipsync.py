@@ -19,14 +19,13 @@
 
 本文件给出 A 形态的骨架：拿成片 + 人声，返回新成片。
 """
-import os
 import time
 from pathlib import Path
 
-from ..base import EditProvider, EditResult, ProviderError
+from ..base import EditProvider, EditResult
 from ..registry import register
 from ... import config
-from ...core import atomic, integrity
+from ...core import atomic
 from ...core.cost import Cost, to_si
 
 

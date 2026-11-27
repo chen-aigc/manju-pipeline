@@ -14,7 +14,6 @@
     BATCH_PROJECTS=项目A,项目B
 """
 import argparse
-import sys
 import time
 import traceback
 from pathlib import Path
@@ -30,7 +29,7 @@ def run_batch(projects=None, mock=False):
         return
 
     names = projects or [p.name for p in root.iterdir() if p.is_dir()]
-    print("[批处理] 共 %d 个项目：%s" % (len(names), ", ".join(names)))
+    print(f'[批处理] 共 {len(names)} 个项目：{", ".join(names)}')
 
     for name in names:
         proj = pipeline.Project(name)
@@ -44,14 +43,14 @@ def run_batch(projects=None, mock=False):
             pending.unlink(missing_ok=True)
             continue
 
-        print("[批处理] %s 有 %d 集待生成" % (name, len(topics)))
+        print(f"[批处理] {name} 有 {len(topics)} 集待生成")
         for topic in topics:
             ch = proj.memory.data["plot"].get("chapter", 0) + 1
             try:
                 mp4 = pipeline.run_full(name, topic, ch, mock=mock)
-                print("[批处理] 完成：%s" % mp4)
+                print(f"[批处理] 完成：{mp4}")
             except Exception as exc:  # noqa: BLE001
-                print("[批处理] 失败：%r" % (exc,))
+                print(f"[批处理] 失败：{exc!r}")
                 notify.fail_card(name, ch, str(exc)[:300])
 
         pending.unlink(missing_ok=True)
@@ -69,10 +68,10 @@ def seconds_until_hms(hour, minute):
 
 
 def daemon(projects=None, mock=False):
-    print("[守护] 每天 %02d:%02d 执行一次" % (config.BATCH_HOUR, config.BATCH_MINUTE))
+    print(f"[守护] 每天 {config.BATCH_HOUR:02d}:{config.BATCH_MINUTE:02d} 执行一次")
     while True:
         wait = seconds_until_hms(config.BATCH_HOUR, config.BATCH_MINUTE)
-        print("[守护] 下次执行在 %.1f 分钟后" % (wait / 60))
+        print(f"[守护] 下次执行在 {wait / 60:.1f} 分钟后")
         time.sleep(max(10, wait))
         try:
             run_batch(projects, mock=mock)

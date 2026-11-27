@@ -71,11 +71,10 @@ class SDWebUIImage(ImageProvider):
             with urllib.request.urlopen(req, timeout=600) as resp:
                 data = json.loads(resp.read().decode("utf-8", "replace"))
         except urllib.error.HTTPError as exc:
-            raise ProviderError("SD WebUI 返回 %s：%s"
-                                % (exc.code, exc.read().decode("utf-8", "replace")[:200]),
+            raise ProviderError(f'SD WebUI 返回 {exc.code}：{exc.read().decode("utf-8", "replace")[:200]}',
                                 provider="sdwebui") from exc
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("SD WebUI 调用失败：%s" % exc,
+            raise ProviderError(f"SD WebUI 调用失败：{exc}",
                                 provider="sdwebui") from exc
 
         imgs = data.get("images") or []
@@ -86,7 +85,7 @@ class SDWebUIImage(ImageProvider):
         try:
             _save_b64(b64, out)
         except (binascii.Error, ValueError) as exc:
-            raise ProviderError("图片解码失败：%s" % exc,
+            raise ProviderError(f"图片解码失败：{exc}",
                                 provider="sdwebui") from exc
 
         info = {}
@@ -149,7 +148,7 @@ class OpenAIImage(ImageProvider):
             "model": self._model(),
             "prompt": full_prompt,
             "n": 1,
-            "size": "%dx%d" % (int(w), int(h)),
+            "size": f"{int(w)}x{int(h)}",
         }
         if seed:
             payload["seed"] = int(seed)
@@ -164,11 +163,10 @@ class OpenAIImage(ImageProvider):
             with urllib.request.urlopen(req, timeout=600) as resp:
                 data = json.loads(resp.read().decode("utf-8", "replace"))
         except urllib.error.HTTPError as exc:
-            raise ProviderError("图像接口 %s：%s"
-                                % (exc.code, exc.read().decode("utf-8", "replace")[:200]),
+            raise ProviderError(f'图像接口 {exc.code}：{exc.read().decode("utf-8", "replace")[:200]}',
                                 provider="openai_image") from exc
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("图像接口调用失败：%s" % exc,
+            raise ProviderError(f"图像接口调用失败：{exc}",
                                 provider="openai_image") from exc
 
         items = data.get("data") or []
@@ -185,7 +183,7 @@ class OpenAIImage(ImageProvider):
                 atomic.atomic_write_bytes(out, raw,
                                           verify=integrity.validate_image)
             except Exception as exc:  # noqa: BLE001
-                raise ProviderError("下载生成图失败：%s" % exc,
+                raise ProviderError(f"下载生成图失败：{exc}",
                                     provider="openai_image") from exc
         else:
             raise ProviderError("返回里既没有 b64 也没有 url",

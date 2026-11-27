@@ -76,14 +76,14 @@ class ManualImage(ImageProvider):
         if self.manual_dir is None:
             return None
         stem = Path(out_path).stem
-        for cand in (self.manual_dir / ("%s.png" % stem),
-                     self.manual_dir / ("%s.jpg" % stem)):
+        for cand in (self.manual_dir / (f"{stem}.png"),
+                     self.manual_dir / (f"{stem}.jpg")):
             if cand.exists():
                 return cand
         # 按镜头号找（兼容 shot_03.png 命名）
         if shot_index is not None:
             for ext in (".png", ".jpg"):
-                cand = self.manual_dir / ("shot_%02d%s" % (int(shot_index), ext))
+                cand = self.manual_dir / (f"shot_{int(shot_index):02d}{ext}")
                 if cand.exists():
                     return cand
         return None

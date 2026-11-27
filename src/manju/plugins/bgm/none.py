@@ -43,7 +43,7 @@ class ManualBGM(BGMProvider):
             raise FileNotFoundError("manual bgm 未绑定目录")
 
         for ext in (".mp3", ".wav", ".m4a"):
-            cand = self.manual_dir / ("bgm%s" % ext)
+            cand = self.manual_dir / (f"bgm{ext}")
             if cand.exists():
                 return BGMResult(path=cand, plan=[], cost=Cost.zero())
 

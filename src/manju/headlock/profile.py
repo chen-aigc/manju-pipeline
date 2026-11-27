@@ -73,11 +73,10 @@ def get_profile(shot_type, npc_count=1, expression=None):
 
 def describe(prof):
     """给日志用的简短描述"""
-    base = "头 (%.2f, %.2f) 大 %.3f 人数 %d" % (
-        prof["cx"], prof["cy"], prof["size"], prof["count"])
+    base = f'头 ({prof["cx"]:.2f}, {prof["cy"]:.2f}) 大 {prof["size"]:.3f} 人数 {prof["count"]}'
     if prof.get("second"):
         s = prof["second"]
-        base += " | 配角 (%.2f, %.2f) 大 %.3f" % (s[0], s[1], s[2])
+        base += f" | 配角 ({s[0]:.2f}, {s[1]:.2f}) 大 {s[2]:.3f}"
     return base
 
 
@@ -85,7 +84,7 @@ if __name__ == '__main__':
     import sys
     sys.stdout.reconfigure(encoding='utf-8')
     for st in ("远景", "中景", "近景", "特写", "过肩"):
-        print('%-4s 单人: %s' % (st, describe(get_profile(st, 1))))
-        print('%-4s 双人: %s' % (st, describe(get_profile(st, 2))))
+        print(f"{st:<4} 单人: {describe(get_profile(st, 1))}")
+        print(f"{st:<4} 双人: {describe(get_profile(st, 2))}")
     print()
     print('低头中景:', describe(get_profile("中景", 1, "低头")))

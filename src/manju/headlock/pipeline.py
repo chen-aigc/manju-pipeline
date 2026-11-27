@@ -1,3 +1,4 @@
+from pathlib import Path
 # -*- coding: utf-8 -*-
 """头锁插件：pipeline
 
@@ -13,12 +14,12 @@ import urllib.parse
 
 sys.stdout.reconfigure(encoding='utf-8')
 
-from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from manju.headlock.profile import get_profile, describe
+from .. import config
 from manju.headlock.skeleton import make_skeleton
 from manju.headlock.masker import make_mask
 
@@ -52,15 +53,14 @@ def upload_file(src, name):
     boundary = '----WebKitFormBoundary7MA4YWxkTrZu0gW'
     body = b''
     body += ('--%s\r\n' % boundary).encode()
-    body += ('Content-Disposition: form-data; name="image"; filename="%s"\r\n'
-             % name).encode()
+    body += (f'Content-Disposition: form-data; name="image"; filename="{name}"\r\n').encode()
     body += b'Content-Type: image/png\r\n\r\n' + content + b'\r\n'
     body += ('--%s\r\n' % boundary).encode()
     body += b'Content-Disposition: form-data; name="overwrite"\r\n\r\ntrue\r\n'
     body += ('--%s--\r\n' % boundary).encode()
     req = urllib.request.Request(
         HOST + '/upload/image', data=body,
-        headers={'Content-Type': 'multipart/form-data; boundary=%s' % boundary})
+        headers={'Content-Type': f"multipart/form-data; boundary={boundary}"})
     return json.loads(urllib.request.urlopen(req, timeout=120).read())
 
 
@@ -164,7 +164,7 @@ def run(name, wf, outdir):
     for _ in range(900):
         time.sleep(2)
         try:
-            hh = get('/history/%s' % pid)
+            hh = get(f"/history/{pid}")
         except Exception:
             continue
         if pid in hh:
@@ -173,8 +173,7 @@ def run(name, wf, outdir):
                 msg = ''
                 for m in st.get('messages', []):
                     if m[0] == 'execution_error':
-                        msg = '%s: %s' % (m[1].get('node_type'),
-                                          str(m[1].get('exception_message'))[:140])
+                        msg = f"{m[1].get('node_type')}: {str(m[1].get('exception_message'))[:140]}"
                 return None, msg
             imgs = hh[pid].get('outputs', {}).get('9', {}).get('images', [])
             if not imgs:
@@ -185,15 +184,15 @@ def run(name, wf, outdir):
                                         'type': i.get('type', 'output')})
             os.makedirs(outdir, exist_ok=True)
             dst = os.path.join(outdir, name + '.png')
-            urllib.request.urlretrieve('%s/view?%s' % (HOST, q), dst)
+            urllib.request.urlretrieve(f"{HOST}/view?{q}", dst)
             return dst, round(time.time() - t0, 1)
     return None, '超时'
 
 
 if __name__ == '__main__':
-    OUT = r'D:\deepseek文件区\manju\_头锁出图'
-    WORK = r'D:\deepseek文件区\manju\_头锁工作区'
-    CROPS = r'D:\deepseek文件区\manju\_裁脸参考图'
+    OUT = str(Path(config.ROOT) / "_头锁出图")
+    WORK = str(Path(config.ROOT) / "_头锁工作区")
+    CROPS = str(Path(config.ROOT) / "_裁脸参考图")
     os.makedirs(OUT, exist_ok=True)
     os.makedirs(WORK, exist_ok=True)
 
@@ -210,32 +209,32 @@ if __name__ == '__main__':
     for st in ("远景", "中景", "近景"):
         prof = get_profile(st, 1)
         print()
-        print('[%s] %s' % (st, describe(prof)))
+        print(f"[{st}] {describe(prof)}")
 
-        sk_path = os.path.join(WORK, 'sk_%s.png' % st)
+        sk_path = os.path.join(WORK, f"sk_{st}.png")
         make_skeleton(prof, W, H, out_path=sk_path)
-        sk_up = upload_file(sk_path, 'sk_%s.png' % st)['name']
+        sk_up = upload_file(sk_path, f"sk_{st}.png")['name']
 
         wf = build_stage1(YB, NEG, 20261101, sk_up, ref_name=ref_yb,
                           ipa_weight=0.55, cn_strength=1.0, cn_end=0.75)
-        p, info = run('S1_%s' % st, wf, OUT)
+        p, info = run(f"S1_{st}", wf, OUT)
         if p:
-            print('  阶段1 %.0fs -> %s' % (info, os.path.basename(p)))
+            print(f"  阶段1 {info:.0f}s -> {os.path.basename(p)}")
         else:
             print('  阶段1 失败:', str(info)[:120])
             continue
 
         # 蒙版（同一 profile，不需要检测）
-        mask_path = os.path.join(WORK, 'mk_%s.png' % st)
+        mask_path = os.path.join(WORK, f"mk_{st}.png")
         make_mask(prof, W, H, expand=0.35, out_path=mask_path)
-        mk_up = upload_file(mask_path, 'mk_%s.png' % st)['name']
-        img_up = upload_file(p, 'in_%s.png' % st)['name']
+        mk_up = upload_file(mask_path, f"mk_{st}.png")['name']
+        img_up = upload_file(p, f"in_{st}.png")['name']
 
         wf3 = build_stage3(img_up, mk_up, YB + ", detailed face, looking at viewer",
                            NEG, 20261102, ref_yb, 0.90, 0.85)
-        p3, info3 = run('S3_%s' % st, wf3, OUT)
+        p3, info3 = run(f"S3_{st}", wf3, OUT)
         if p3:
-            print('  阶段3 %.0fs' % info3)
+            print(f"  阶段3 {info3:.0f}s")
         else:
             print('  阶段3 失败:', str(info3)[:120])
 

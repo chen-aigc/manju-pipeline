@@ -122,8 +122,16 @@ def voice_for(role, memory=None, fallback_role=None):
 
 
 def concat_audio(paths, out_path):
-    """把多段音频按顺序拼成一条。"""
-    paths = [str(p) for p in paths if p and Path(p).exists()]
+    """把多段音频按顺序拼成一条。
+
+    注意：这里必须用**绝对路径**写 concat 列表。
+    ffmpeg 解析 ile 行时，相对路径是相对「list 文件所在目录」算的，
+    而 list 文件就放在 out_path 旁边（audio/ 目录）。
+    如果传进来的是相对路径 projects/x/chapter_001/audio/s01_01.mp3，
+    ffmpeg 会拼成 audio/projects/x/chapter_001/audio/s01_01.mp3 —— 打不开。
+    单段拼接不会走到这里（直接 copy），所以这个坑只有多段才踩得到。
+    """
+    paths = [str(Path(p).resolve()) for p in paths if p and Path(p).exists()]
     if not paths:
         return None
 
@@ -158,7 +166,7 @@ def concat_audio(paths, out_path):
         r = subprocess.run(cmd, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=180)
         if r.returncode != 0:
-            raise RuntimeError("音频拼接失败：%s" % (r.stderr or "")[-400:])
+            raise RuntimeError(f'音频拼接失败：{(r.stderr or "")[-400:]}')
     list_file.unlink(missing_ok=True)
     return out_path
 
@@ -169,7 +177,7 @@ def srt_time(seconds):
     h, ms = divmod(ms, 3600000)
     m, ms = divmod(ms, 60000)
     s, ms = divmod(ms, 1000)
-    return "%02d:%02d:%02d,%03d" % (h, m, s, ms)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
 def wrap_text(text, per_line=14, max_lines=2):
@@ -227,7 +235,7 @@ def build_srt(entries, out_path):
     lines = []
     for i, (start, end, text) in enumerate(entries, 1):
         lines.append(str(i))
-        lines.append("%s --> %s" % (srt_time(start), srt_time(end)))
+        lines.append(f"{srt_time(start)} --> {srt_time(end)}")
         lines.append(wrap_text(text))
         lines.append("")
     out_path.write_text("\n".join(lines), encoding="utf-8")

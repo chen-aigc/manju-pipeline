@@ -28,7 +28,7 @@ def _ensure_keyword(text):
         return text
     if KEYWORD in text:
         return text
-    return "%s %s" % (KEYWORD, text)
+    return f"{KEYWORD} {text}"
 
 
 def send(title, content, level="info"):
@@ -54,7 +54,7 @@ def send(title, content, level="info"):
                 {"tag": "hr"},
                 {"tag": "note", "elements": [
                     {"tag": "plain_text",
-                     "content": "漫剧工厂 · %s" % time.strftime("%Y-%m-%d %H:%M:%S")}]},
+                     "content": f'漫剧工厂 · {time.strftime("%Y-%m-%d %H:%M:%S")}'}]},
             ],
         },
     }
@@ -74,21 +74,18 @@ def send(title, content, level="info"):
             ok = data.get("code", data.get("StatusCode")) == 0
             return ok, data.get("msg", "")
     except urllib.error.HTTPError as exc:
-        return False, "HTTP %s" % exc.code
+        return False, f"HTTP {exc.code}"
     except Exception as exc:  # noqa: BLE001
         return False, repr(exc)
 
 
 def review_card(project_name, chapter, video_path):
     """生成后的「请审阅」卡片。"""
-    text = ("**项目**：%s\n**第 %s 集** 已生成完毕\n**文件**：%s\n\n"
-            "请预览确认，无误后手动发布。" %
-            (project_name, chapter, video_path))
+    text = (f"**项目**：{project_name}\n**第 {chapter} 集** 已生成完毕\n**文件**：{video_path}\n\n请预览确认，无误后手动发布。")
     return send("🎬 新剧集待审阅", text, "success")
 
 
 def fail_card(project_name, chapter, reason):
     """失败告警卡片。"""
-    text = ("**项目**：%s\n**第 %s 集** 生成失败\n\n**原因**：%s\n\n"
-            "修复后可在面板点「重试」。" % (project_name, chapter, reason))
+    text = (f"**项目**：{project_name}\n**第 {chapter} 集** 生成失败\n\n**原因**：{reason}\n\n修复后可在面板点「重试」。")
     return send("⚠️ 生成失败", text, "error")

@@ -1,3 +1,4 @@
+from pathlib import Path
 # -*- coding: utf-8 -*-
 """头锁插件 v2：用「区域条件」代替 ControlNet 锁头部
 
@@ -22,13 +23,13 @@ import urllib.parse
 
 sys.stdout.reconfigure(encoding='utf-8')
 
-from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from manju.headlock.profile import get_profile, describe
-from manju.headlock.masker import make_mask, head_box
+from .. import config
+from manju.headlock.masker import make_mask
 
 HOST = 'http://127.0.0.1:8188'
 CKPT = 'animagine-xl-4.0.safetensors'
@@ -67,15 +68,14 @@ def upload_file(src, name):
     boundary = '----WebKitFormBoundary7MA4YWxkTrZu0gW'
     body = b''
     body += ('--%s\r\n' % boundary).encode()
-    body += ('Content-Disposition: form-data; name="image"; filename="%s"\r\n'
-             % name).encode()
+    body += (f'Content-Disposition: form-data; name="image"; filename="{name}"\r\n').encode()
     body += b'Content-Type: image/png\r\n\r\n' + content + b'\r\n'
     body += ('--%s\r\n' % boundary).encode()
     body += b'Content-Disposition: form-data; name="overwrite"\r\n\r\ntrue\r\n'
     body += ('--%s--\r\n' % boundary).encode()
     req = urllib.request.Request(
         HOST + '/upload/image', data=body,
-        headers={'Content-Type': 'multipart/form-data; boundary=%s' % boundary})
+        headers={'Content-Type': f"multipart/form-data; boundary={boundary}"})
     return json.loads(urllib.request.urlopen(req, timeout=120).read())
 
 
@@ -107,14 +107,13 @@ def build_headlock(prompt, neg, seed, prof, ref_name=None,
         "7": {"class_type": "CLIPTextEncode", "inputs": {"text": neg, "clip": ["4", 1]}},
         # 背景层：铺满整个画面
         "tB": {"class_type": "CLIPTextEncode",
-               "inputs": {"text": "%s, %s, %s, empty room, no people"
-                                  % (STYLE, SOLID, SCENE), "clip": ["4", 1]}},
+               "inputs": {"text": f"{STYLE}, {SOLID}, {SCENE}, empty room, no people", "clip": ["4", 1]}},
         "aB": {"class_type": "ConditioningSetAreaPercentage",
                "inputs": {"conditioning": ["tB", 0], "width": 1.0, "height": 1.0,
                           "x": 0.0, "y": 0.0, "strength": bg_strength}},
         # 头部层：限定在框内
         "tH": {"class_type": "CLIPTextEncode",
-               "inputs": {"text": "%s, %s, %s" % (STYLE, SOLID, prompt),
+               "inputs": {"text": f"{STYLE}, {SOLID}, {prompt}",
                           "clip": ["4", 1]}},
         "aH": {"class_type": "ConditioningSetAreaPercentage",
                "inputs": {"conditioning": ["tH", 0],
@@ -198,7 +197,7 @@ def run(name, wf, outdir):
     for _ in range(900):
         time.sleep(2)
         try:
-            hh = get('/history/%s' % pid)
+            hh = get(f"/history/{pid}")
         except Exception:
             continue
         if pid in hh:
@@ -207,8 +206,7 @@ def run(name, wf, outdir):
                 msg = ''
                 for m in st.get('messages', []):
                     if m[0] == 'execution_error':
-                        msg = '%s: %s' % (m[1].get('node_type'),
-                                          str(m[1].get('exception_message'))[:140])
+                        msg = f"{m[1].get('node_type')}: {str(m[1].get('exception_message'))[:140]}"
                 return None, msg
             imgs = hh[pid].get('outputs', {}).get('9', {}).get('images', [])
             if not imgs:
@@ -219,15 +217,15 @@ def run(name, wf, outdir):
                                         'type': i.get('type', 'output')})
             os.makedirs(outdir, exist_ok=True)
             dst = os.path.join(outdir, name + '.png')
-            urllib.request.urlretrieve('%s/view?%s' % (HOST, q), dst)
+            urllib.request.urlretrieve(f"{HOST}/view?{q}", dst)
             return dst, round(time.time() - t0, 1)
     return None, '超时'
 
 
 if __name__ == '__main__':
-    OUT = r'D:\deepseek文件区\manju\_头锁v2'
-    WORK = r'D:\deepseek文件区\manju\_头锁v2工作区'
-    CROPS = r'D:\deepseek文件区\manju\_裁脸参考图'
+    OUT = str(Path(config.ROOT) / "_头锁v2")
+    WORK = str(Path(config.ROOT) / "_头锁v2工作区")
+    CROPS = str(Path(config.ROOT) / "_裁脸参考图")
     os.makedirs(OUT, exist_ok=True)
     os.makedirs(WORK, exist_ok=True)
 
@@ -241,26 +239,26 @@ if __name__ == '__main__':
         prof = get_profile(st, 1)
         x, y, fw, fh = area_for_head(prof)
         print()
-        print('[%s] %s' % (st, describe(prof)))
-        print('    区域框 x=%.2f y=%.2f w=%.2f h=%.2f' % (x, y, fw, fh))
+        print(f"[{st}] {describe(prof)}")
+        print(f"    区域框 x={x:.2f} y={y:.2f} w={fw:.2f} h={fh:.2f}")
 
         wf, _ = build_headlock(YB, NEG, 20261201, prof, ref_name=ref)
-        p, info = run('L1_%s' % st, wf, OUT)
+        p, info = run(f"L1_{st}", wf, OUT)
         if not p:
             print('    失败:', str(info)[:120])
             continue
-        print('    出图 %.0fs' % info)
+        print(f"    出图 {info:.0f}s")
 
         # 阶段3：同一 profile 出蒙版
-        mp = os.path.join(WORK, 'mk_%s.png' % st)
+        mp = os.path.join(WORK, f"mk_{st}.png")
         make_mask(prof, W, H, expand=0.30, out_path=mp)
-        mk_up = upload_file(mp, 'mk_%s.png' % st)['name']
-        img_up = upload_file(p, 'in_%s.png' % st)['name']
+        mk_up = upload_file(mp, f"mk_{st}.png")['name']
+        img_up = upload_file(p, f"in_{st}.png")['name']
 
         wf3 = build_redraw(img_up, mk_up,
                            STYLE + ", " + SOLID + ", " + YB + ", detailed face",
                            NEG, 20261202, ref, 0.90, 0.85)
-        p3, info3 = run('L3_%s' % st, wf3, OUT)
+        p3, info3 = run(f"L3_{st}", wf3, OUT)
         print('    重绘 %s' % ('%.0fs' % info3 if p3 else '失败 ' + str(info3)[:80]))
 
     print()

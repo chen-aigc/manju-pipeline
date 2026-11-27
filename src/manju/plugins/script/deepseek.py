@@ -30,7 +30,7 @@ class DeepSeekScript(ScriptProvider):
                 source, memory, chapter=chapter,
                 target_shots=int(target_shots or 40))
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("剧本生成失败：%s" % exc,
+            raise ProviderError(f"剧本生成失败：{exc}",
                                 provider="deepseek") from exc
 
         return ScriptResult(data, self._cost(usage), time.time() - t0)

@@ -38,7 +38,7 @@ class Project:
         self.memory = Memory(self.dir / "memory.json")
 
     def chapter_dir(self, chapter):
-        d = self.dir / ("chapter_%03d" % int(chapter))
+        d = self.dir / (f"chapter_{int(chapter):03d}")
         (d / "audio").mkdir(parents=True, exist_ok=True)
         (d / "images").mkdir(parents=True, exist_ok=True)
         return d
@@ -90,11 +90,10 @@ def step_script(project, source_text=None, chapter=None, shots=8):
         foreshadowing=old + new_fs,
     )
     if script.get("summary"):
-        project.memory.add_summary("第%s章：%s" % (ch, script["summary"]))
+        project.memory.add_summary(f'第{ch}章：{script["summary"]}')
     project.memory.save()
 
-    print("[脚本] 第 %s 章，%d 个分镜（tokens: %s）"
-          % (ch, len(script["shots"]), usage.get("total_tokens", "-")))
+    print(f'[脚本] 第 {ch} 章，{len(script["shots"])} 个分镜（tokens: {usage.get("total_tokens", "-")}）')
     return script
 
 
@@ -110,7 +109,7 @@ def _shot_text(shot):
         role = d.get("role") or ""
         text = (d.get("text") or "").strip()
         if text:
-            parts.append(("%s：%s" % (role, text)) if role else text)
+            parts.append((f"{role}：{text}") if role else text)
     return "\n".join(parts)
 
 
@@ -123,7 +122,7 @@ def step_audio(project, chapter):
     """
     script = project.load_script(chapter)
     if not script:
-        raise PipelineError("第 %s 章还没有脚本，先跑 step_script" % chapter)
+        raise PipelineError(f"第 {chapter} 章还没有脚本，先跑 step_script")
     d = project.chapter_dir(chapter)
 
     all_files = []
@@ -144,11 +143,15 @@ def step_audio(project, chapter):
             if role and role != "旁白":
                 voice = tts.voice_for(role, project.memory, fallback_role="旁白")
             else:
-                voice = tts.voice_for("旁白", project.memory, fallback_role="旁白")
+                # 解析不出角色名时，用这一镜第一个出场角色的音色，
+                # 而不是一律当旁白 —— 否则「林越说的话」会用旁白的嗓音。
+                # default_role 在 roles 为空时就是「旁白」，行为与原来一致。
+                voice = tts.voice_for(default_role, project.memory,
+                                      fallback_role="旁白")
 
             rate, pitch = tts.emotion_params(emo)
 
-            out = d / "audio" / ("s%02d_%02d.mp3" % (idx, k + 1))
+            out = d / "audio" / (f"s{idx:02d}_{k + 1:02d}.mp3")
             tts.synthesize(text, voice, out, rate=rate, pitch=pitch)
 
             dur = tts.probe_duration(out)
@@ -160,7 +163,7 @@ def step_audio(project, chapter):
             all_files.append(out)
 
         # 拼成这一镜的完整音频
-        shot_audio = d / "audio" / ("shot_%02d.mp3" % idx)
+        shot_audio = d / "audio" / (f"shot_{idx:02d}.mp3")
         tts.concat_audio(line_files, shot_audio)
         total = sum(line_durs)
         shot["_duration"] = total
@@ -172,7 +175,7 @@ def step_audio(project, chapter):
             shot["sub_shots"] = subs
 
         emos = "/".join(e for _, _, e in lines[:3])
-        print("[配音] 分镜 %02d  %.1fs  %d 句  情绪=%s" % (idx, total, len(lines), emos))
+        print(f"[配音] 分镜 {idx:02d}  {total:.1f}s  {len(lines)} 句  情绪={emos}")
 
     # 整集音轨
     full = tts.concat_audio(all_files, d / "audio" / "full.mp3")
@@ -187,10 +190,10 @@ def step_audio(project, chapter):
                                 sub.get("display") or sub.get("text") or ""))
             cursor += sd
 
-    srt = tts.build_srt(sub_entries, d / ("chapter_%03d.srt" % chapter))
+    srt = tts.build_srt(sub_entries, d / (f"chapter_{chapter:03d}.srt"))
 
     project.save_script(chapter, script)
-    print("[配音] 合计 %.1fs，%d 条字幕" % (cursor, len(sub_entries)))
+    print(f"[配音] 合计 {cursor:.1f}s，{len(sub_entries)} 条字幕")
     return full, srt, cursor
 
 
@@ -257,7 +260,7 @@ def step_images(project, chapter, use_comfy=None):
     for shot in script["shots"]:
         idx = int(shot.get("index") or len(results) + 1)
         prompt = shot.get("image_prompt") or shot.get("narration") or "场景"
-        out = d / "images" / ("shot_%02d.png" % idx)
+        out = d / "images" / (f"shot_{idx:02d}.png")
 
         if use_comfy:
             roles = shot.get("characters") or []
@@ -280,16 +283,16 @@ def step_images(project, chapter, use_comfy=None):
                     pos, negative_prompt=neg, seed=seed, out_path=out,
                     use_ref=True, require_head=need_head)
                 image_gen.upscale_hires(path, out)
-                print("[画面] 分镜 %02d  seed=%s 重试%d次" % (idx, used_seed, tries))
+                print(f"[画面] 分镜 {idx:02d}  seed={used_seed} 重试{tries}次")
             except Exception as exc:  # noqa: BLE001
-                print("[画面] 分镜 %02d 失败：%r，退回占位图" % (idx, exc))
+                print(f"[画面] 分镜 {idx:02d} 失败：{exc!r}，退回占位图")
                 _placeholder_image(prompt, out)
         else:
             _placeholder_image(prompt, out)
 
         results.append(out)
 
-    print("[画面] 完成 %d 张" % len(results))
+    print(f"[画面] 完成 {len(results)} 张")
     return results
 
 
@@ -307,7 +310,7 @@ def step_render(project, chapter, bgm=None):
     total_subs = 0
     for shot in script["shots"]:
         idx = shot.get("index") or 1
-        img = d / "images" / ("shot_%02d.png" % idx)
+        img = d / "images" / (f"shot_{idx:02d}.png")
         if not img.exists():
             imgs = sorted((d / "images").glob("shot_*.png"))
             if not imgs:
@@ -321,12 +324,12 @@ def step_render(project, chapter, bgm=None):
                      "zoom": "in", "pan": "none"}]
 
         for k, sub in enumerate(subs):
-            clip = d / "images" / ("_c%02d_%02d.mp4" % (idx, k))
+            clip = d / "images" / (f"_c{idx:02d}_{k:02d}.mp4")
             video.make_shot_clip(img, sub.get("duration") or 2.0, clip, sub=sub)
             clips.append(clip)
             total_subs += 1
 
-    print("[合成] 共 %d 个子镜头，开始拼接" % total_subs)
+    print(f"[合成] 共 {total_subs} 个子镜头，开始拼接")
     silent = video.concat_clips(clips, d / "silent.mp4", fade=False)
     for c in clips:
         Path(c).unlink(missing_ok=True)
@@ -337,9 +340,9 @@ def step_render(project, chapter, bgm=None):
                                    strength=config.GRADE_STRENGTH)
         Path(silent).unlink(missing_ok=True)
         silent = graded
-        print("[合成] 已套电影调色（强度 %.1f）" % config.GRADE_STRENGTH)
+        print(f"[合成] 已套电影调色（强度 {config.GRADE_STRENGTH:.1f}）")
     except Exception as exc:  # noqa: BLE001
-        print("[合成] 调色失败，用原片继续：%s" % exc)
+        print(f"[合成] 调色失败，用原片继续：{exc}")
 
     audio = d / "audio" / "full.mp3"
 
@@ -354,17 +357,16 @@ def step_render(project, chapter, bgm=None):
             if track:
                 bgm_path = track
                 names = sorted({Path(p).stem for _, p in plan})
-                print("[合成] BGM 已分段编排：%d 段，用到 %s"
-                      % (len(plan), "/".join(names)))
+                print(f'[合成] BGM 已分段编排：{len(plan)} 段，用到 {"/".join(names)}')
 
-    out = d / ("chapter_%03d.mp4" % chapter)
+    out = d / (f"chapter_{chapter:03d}.mp4")
     video.mux_audio(silent, audio if audio.exists() else None, out,
                     bgm_path=bgm_path, bgm_volume=0.16)
     Path(silent).unlink(missing_ok=True)
 
-    srt = d / ("chapter_%03d.srt" % chapter)
+    srt = d / (f"chapter_{chapter:03d}.srt")
     if srt.exists():
-        final = d / ("chapter_%03d_sub.mp4" % chapter)
+        final = d / (f"chapter_{chapter:03d}_sub.mp4")
         # 用 drawtext 而不是 subtitles 滤镜：
         # 当前 ffmpeg 构建的 libass 加载不到字体，subtitles 会静默失败
         burned = subtitles.burn_with_drawtext(out, srt, final)
@@ -377,8 +379,7 @@ def step_render(project, chapter, bgm=None):
 
     size = out.stat().st_size / 1024 / 1024
     dur = tts.probe_duration(out)
-    print("[合成] %s  %.1fMB  %.1f秒  编码=%s"
-          % (out.name, size, dur, video.best_encoder()))
+    print(f"[合成] {out.name}  {size:.1f}MB  {dur:.1f}秒  编码={video.best_encoder()}")
     return out
 
 
@@ -420,7 +421,7 @@ def run_full(name, source_text=None, chapter=None, shots=8,
         raise
 
     cost = time.time() - t0
-    print("[完成] %s  用时 %.1fs" % (mp4, cost))
+    print(f"[完成] {mp4}  用时 {cost:.1f}s")
     if notify_review:
         notify.review_card(name, chapter, str(mp4))
     return mp4
@@ -439,6 +440,5 @@ def init_project(name, characters=None, topic=None):
         if not f.exists():
             f.write_text(topic, encoding="utf-8")
 
-    print("[初始化] %s\n  记忆库：%s\n  输入：%s"
-          % (p.dir, p.memory.path, p.dir / "input.txt"))
+    print(f'[初始化] {p.dir}\n  记忆库：{p.memory.path}\n  输入：{p.dir / "input.txt"}')
     return p

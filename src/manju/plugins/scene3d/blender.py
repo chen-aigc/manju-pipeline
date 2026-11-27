@@ -2,12 +2,10 @@
 """3D 场景渲染插件：blender。"""
 import json
 import subprocess
-import sys
-import tempfile
 import time
 from pathlib import Path
 
-from ...core import atomic, integrity
+from ...core import integrity
 from ...core.cost import Cost
 from .. import base, registry
 
@@ -110,7 +108,7 @@ class BlenderRenderer(base.Scene3DProvider):
 
         if not scene.exists():
             raise base.ProviderError(
-                "场景文件不存在：%s" % scene.blend_path, provider=self.name)
+                f"场景文件不存在：{scene.blend_path}", provider=self.name)
 
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -128,12 +126,10 @@ class BlenderRenderer(base.Scene3DProvider):
                     "BLENDER_EEVEE" in engines:
                 alt = "BLENDER_EEVEE"
             if alt:
-                print("[3D] 引擎名兼容：%s → %s"
-                      % (spec.engine, alt))
+                print(f"[3D] 引擎名兼容：{spec.engine} → {alt}")
                 spec.engine = alt
             else:
-                print("[3D] 引擎 %s 不支持，改用 %s"
-                      % (spec.engine, engines[0]))
+                print(f"[3D] 引擎 {spec.engine} 不支持，改用 {engines[0]}")
                 spec.engine = engines[0]
 
         script = self._build_script(scene, camera, spec, frames_dir)
@@ -153,7 +149,7 @@ class BlenderRenderer(base.Scene3DProvider):
                 "Blender 渲染超时（900 秒）", provider=self.name)
         except OSError as exc:
             raise base.ProviderError(
-                "调用 Blender 失败：%r" % exc, provider=self.name)
+                f"调用 Blender 失败：{exc!r}", provider=self.name)
 
         elapsed = time.time() - t0
         (out_dir / "render.log").write_text(
@@ -163,19 +159,19 @@ class BlenderRenderer(base.Scene3DProvider):
         if proc.returncode != 0:
             tail = (proc.stderr or proc.stdout or "")[-500:]
             raise base.ProviderError(
-                "Blender 返回 %d：%s" % (proc.returncode, tail),
+                f"Blender 返回 {proc.returncode}：{tail}",
                 provider=self.name)
 
         frames = sorted(frames_dir.glob("*.png"))
         if not frames:
             raise base.ProviderError(
-                "Blender 没有输出 PNG（日志：%s/render.log）" % out_dir,
+                f"Blender 没有输出 PNG（日志：{out_dir}/render.log）",
                 provider=self.name)
 
         ok, why = integrity.validate_image(frames[0])
         if not ok:
             raise base.ProviderError(
-                "输出帧校验失败：%s" % why, provider=self.name)
+                f"输出帧校验失败：{why}", provider=self.name)
 
         return base.Scene3DResult(
             frames_dir=frames_dir,
@@ -202,12 +198,12 @@ class BlenderRenderer(base.Scene3DProvider):
             "",
             "cam_name = " + repr(scene.default_camera or ""),
             "out_dir = " + repr(str(frames_dir).replace("\\", "/")),
-            "width, height = %d, %d" % (spec.width, spec.height),
-            "fps = %d" % spec.fps,
-            "samples = %d" % spec.samples,
+            f"width, height = {spec.width}, {spec.height}",
+            f"fps = {spec.fps}",
+            f"samples = {spec.samples}",
             "engine = " + repr(spec.engine),
-            "transparent = %s" % ("True" if spec.transparent else "False"),
-            "frame_end = %d" % int(camera.duration_sec * camera.fps),
+            f'transparent = {"True" if spec.transparent else "False"}',
+            f"frame_end = {int(camera.duration_sec * camera.fps)}",
             "",
             "# 渲染设置",
             "sc = bpy.context.scene",
@@ -259,17 +255,16 @@ class BlenderRenderer(base.Scene3DProvider):
             rot = kf["rotation"]
             lens = float(kf.get("lens", 50))
             lines.append(
-                "cam.location = (%.4f, %.4f, %.4f)" % (loc[0], loc[1], loc[2]))
+                f"cam.location = ({loc[0]:.4f}, {loc[1]:.4f}, {loc[2]:.4f})")
             lines.append(
-                "cam.rotation_euler = (%.4f, %.4f, %.4f)"
-                % (rot[0], rot[1], rot[2]))
-            lines.append("cam.data.lens = %.2f" % lens)
+                f"cam.rotation_euler = ({rot[0]:.4f}, {rot[1]:.4f}, {rot[2]:.4f})")
+            lines.append(f"cam.data.lens = {lens:.2f}")
             lines.append(
-                'cam.keyframe_insert("location", frame=%d)' % f)
+                f'cam.keyframe_insert("location", frame={f})')
             lines.append(
-                'cam.keyframe_insert("rotation_euler", frame=%d)' % f)
+                f'cam.keyframe_insert("rotation_euler", frame={f})')
             lines.append(
-                'cam.data.keyframe_insert("lens", frame=%d)' % f)
+                f'cam.data.keyframe_insert("lens", frame={f})')
             lines.append("")
 
         lines += [
@@ -315,8 +310,8 @@ class Placeholder3D(base.Scene3DProvider):
             for y in range(h):
                 alpha = int(255 * (1 - y / h * 0.5))
                 draw.line([(0, y), (w, y)], fill=(r, g, b, alpha))
-            draw.text((20, 20), "frame %d" % i, fill=(255, 255, 255, 200))
-            img.save(frames_dir / ("frame_%04d.png" % i))
+            draw.text((20, 20), f"frame {i}", fill=(255, 255, 255, 200))
+            img.save(frames_dir / (f"frame_{i:04d}.png"))
 
         frames = sorted(frames_dir.glob("*.png"))
         return base.Scene3DResult(

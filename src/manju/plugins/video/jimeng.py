@@ -147,16 +147,14 @@ class JimengVideo(VideoProvider):
             body = exc.read().decode("utf-8", "replace")[:400]
             if "ModelNotOpen" in body:
                 raise ProviderError(
-                    "模型没开通：请在方舟控制台「开通管理」里开通 %s\n"
-                    "  （控制台能查到模型 ≠ 已开通，必须点「开通」）"
-                    % self._model(),
+                    f"模型没开通：请在方舟控制台「开通管理」里开通 {self._model()}\n  （控制台能查到模型 ≠ 已开通，必须点「开通」）",
                     provider="jimeng", retryable=False) from exc
             raise ProviderError(
-                "即梦 HTTP %s：%s" % (exc.code, body),
+                f"即梦 HTTP {exc.code}：{body}",
                 provider="jimeng",
                 retryable=exc.code in (429, 500, 502, 503, 504)) from exc
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("即梦请求失败：%s" % exc,
+            raise ProviderError(f"即梦请求失败：{exc}",
                                 provider="jimeng") from exc
 
     # ---------------- 自检（不花钱） ----------------
@@ -184,15 +182,12 @@ class JimengVideo(VideoProvider):
             if want not in ids:
                 near = [i for i in ids if "seedance" in i.lower()]
                 if near:
-                    return False, ("模型 %s 不在账号可用列表里；可用的是：%s"
-                                   % (want, ", ".join(near[:6])))
+                    return False, (f'模型 {want} 不在账号可用列表里；可用的是：{", ".join(near[:6])}')
                 note = "（账号未列出任何 seedance 模型，可能没开通）"
         except ProviderError:
             pass
 
-        return True, "Key 可用（model=%s res=%s 单价 %.2f 元/秒 最短 %d 秒）%s" % (
-            self._model(), self._resolution(), self._price(),
-            self._duration(99), note)
+        return True, f"Key 可用（model={self._model()} res={self._resolution()} 单价 {self._price():.2f} 元/秒 最短 {self._duration(99)} 秒）{note}"
 
     def list_models(self):
         """列出账号可用的 seedance 模型（给排查用）。"""
@@ -211,8 +206,7 @@ class JimengVideo(VideoProvider):
             ext = p.suffix.lower().lstrip(".") or "png"
             if ext == "jpg":
                 ext = "jpeg"
-            return "data:image/%s;base64,%s" % (
-                ext, base64.b64encode(raw).decode("ascii"))
+            return f'data:image/{ext};base64,{base64.b64encode(raw).decode("ascii")}'
         return str(image)
 
     def generate(self, image, prompt, duration=3.0,
@@ -248,8 +242,7 @@ class JimengVideo(VideoProvider):
         created = self._request("POST", "/contents/generations/tasks", payload)
         task_id = created.get("id")
         if not task_id:
-            raise ProviderError("即梦没有返回任务 id：%s"
-                                % str(created)[:200], provider="jimeng")
+            raise ProviderError(f"即梦没有返回任务 id：{str(created)[:200]}", provider="jimeng")
 
         deadline = time.time() + self.max_wait
         out = self.config.get("out_path")
@@ -261,7 +254,7 @@ class JimengVideo(VideoProvider):
 
             if status in ("failed", "expired", "cancelled"):
                 raise ProviderError(
-                    "即梦生成失败：%s" % (item.get("error") or status),
+                    f'即梦生成失败：{item.get("error") or status}',
                     provider="jimeng", cost=self.cost_estimate(secs))
             if status != "succeeded":
                 continue
@@ -276,8 +269,7 @@ class JimengVideo(VideoProvider):
                         url = item[k]
                         break
             if not url:
-                raise ProviderError("即梦任务成功但没找到视频地址：%s"
-                                    % str(item)[:300], provider="jimeng")
+                raise ProviderError(f"即梦任务成功但没找到视频地址：{str(item)[:300]}", provider="jimeng")
 
             if not out:
                 return VideoResult(path=None, task_id=str(task_id),
@@ -298,7 +290,7 @@ class JimengVideo(VideoProvider):
                                           "resolution": res}),
                                elapsed=time.time() - t0)
 
-        raise ProviderError("即梦等待超时（%d 秒）" % self.max_wait,
+        raise ProviderError(f"即梦等待超时（{self.max_wait} 秒）",
                             provider="jimeng",
                             cost=self.cost_estimate(secs))
 
@@ -309,7 +301,7 @@ class JimengVideo(VideoProvider):
             with urllib.request.urlopen(req, timeout=300) as r:
                 raw = r.read()
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("下载即梦视频失败：%s" % exc,
+            raise ProviderError(f"下载即梦视频失败：{exc}",
                                 provider="jimeng") from exc
         atomic.atomic_write_bytes(out_path, raw,
                                   verify=integrity.validate_video)

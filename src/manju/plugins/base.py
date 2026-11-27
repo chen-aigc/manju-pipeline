@@ -36,7 +36,7 @@ class ImageResult:
 
 @dataclass
 class VideoResult:
-    path: Path = None
+    path: Path | None = None
     task_id: str = ""
     pending: bool = False
     duration: float = 0.0
@@ -46,8 +46,8 @@ class VideoResult:
 
 @dataclass
 class EditResult:
-    video: Path = None
-    pack_dir: Path = None
+    video: Path | None = None
+    pack_dir: Path | None = None
     cost: Cost = field(default_factory=Cost.zero)
     elapsed: float = 0.0
 
@@ -69,7 +69,7 @@ class TTSResult:
 
 @dataclass
 class BGMResult:
-    path: Path = None
+    path: Path | None = None
     plan: list = field(default_factory=list)
     cost: Cost = field(default_factory=Cost.zero)
 
@@ -93,7 +93,7 @@ class BaseProvider(ABC):
         return {"name": self.name, "available": self.available()}
 
     def __repr__(self):
-        return "<%s name=%s>" % (type(self).__name__, self.name)
+        return f"<{type(self).__name__} name={self.name}>"
 
 
 class ScriptProvider(BaseProvider):

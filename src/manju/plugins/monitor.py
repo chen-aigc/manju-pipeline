@@ -17,6 +17,7 @@
     PLUGIN_TRACE=all       入口 + 出口
     PLUGIN_TRACE=verbose   额外打印返回值和异常堆栈
 """
+import threading
 import functools
 import inspect
 import time
@@ -54,7 +55,7 @@ def _short(v, limit=60):
         return s if len(s) <= limit else s[:limit] + "…"
     if isinstance(v, (tuple, list)) and len(v) == 2 and all(
             isinstance(x, int) for x in v):
-        return "(%d,%d)" % (v[0], v[1])
+        return f"({v[0]},{v[1]})"
     if isinstance(v, Path):
         return v.name
     if v is None:
@@ -77,7 +78,7 @@ def _sig_args(sig, args, kwargs):
         # 跳过一些噪音参数
         if name in ("keep_seed_on_retry",):
             continue
-        out.append("%s=%s" % (name, _short(val)))
+        out.append(f"{name}={_short(val)}")
     return out
 
 
@@ -114,12 +115,35 @@ def _elapsed_of(result):
 
 # ---------------------------------------------------------------- 当前调用栈
 class _CallContext:
-    """记录当前正在执行的插件调用（给嵌套调用用）。"""
-    stack = []
+    """记录当前正在执行的插件调用（给嵌套调用用）。
+
+    为什么用 threading.local 而不是类属性 list：
+        类属性是所有线程共享的。两个线程同时调插件时，push/pop 会交错——
+        A 线程的 pop 弹掉的是 B 线程压进去的帧，current() 拿到错的上下文；
+        并发深度不一致时还可能 pop 到空列表直接 IndexError。
+        每个线程一份独立栈就没这个问题。
+    """
+    _local = threading.local()
+
+    @classmethod
+    def _stack(cls):
+        if not hasattr(cls._local, "stack"):
+            cls._local.stack = []
+        return cls._local.stack
 
     @classmethod
     def current(cls):
-        return cls.stack[-1] if cls.stack else None
+        s = cls._stack()
+        return s[-1] if s else None
+
+    @classmethod
+    def push(cls, call):
+        cls._stack().append(call)
+
+    @classmethod
+    def pop(cls):
+        s = cls._stack()
+        return s.pop() if s else None
 
 
 # ---------------------------------------------------------------- 装饰器
@@ -133,13 +157,13 @@ def monitored(kind, name, method_name):
 
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
-            tag = "%s/%s" % (kind, name)
+            tag = f"{kind}/{name}"
             call = {"tag": tag, "method": method_name}
-            _CallContext.stack.append(call)
+            _CallContext.push(call)
 
             if _enabled("entry"):
                 parts = _sig_args(sig, args, kwargs) if sig else []
-                print("[插件] %-22s → %s" % (tag, " ".join(parts)))
+                print(f'[插件] {tag:<22} → {" ".join(parts)}')
 
             # 限速：阻塞直到拿到槽位
             _lh = None
@@ -148,14 +172,14 @@ def monitored(kind, name, method_name):
                 _lh.acquire(tag)
             except RuntimeError as exc:
                 # 超出日配额：直接失败，不调用
-                _CallContext.stack.pop()
+                _CallContext.pop()
                 if _enabled("exit"):
-                    print("[插件] %-22s ✗ 限速拒绝: %s" % (tag, exc))
+                    print(f"[插件] {tag:<22} ✗ 限速拒绝: {exc}")
                 raise
             except TimeoutError as exc:
-                _CallContext.stack.pop()
+                _CallContext.pop()
                 if _enabled("exit"):
-                    print("[插件] %-22s ✗ 限速超时: %s" % (tag, exc))
+                    print(f"[插件] {tag:<22} ✗ 限速超时: {exc}")
                 raise
 
             t0 = time.time()
@@ -168,10 +192,9 @@ def monitored(kind, name, method_name):
                         _lh.release(tag)
                     except Exception:  # noqa: BLE001
                         pass
-                _CallContext.stack.pop()
+                _CallContext.pop()
                 if _enabled("exit"):
-                    print("[插件] %-22s ✗ %.1fs %s: %s" % (
-                        tag, dt, type(exc).__name__, _short(str(exc), 80)))
+                    print(f"[插件] {tag:<22} ✗ {dt:.1f}s {type(exc).__name__}: {_short(str(exc), 80)}")
                     if _verbose():
                         traceback.print_exc()
                 raise
@@ -182,24 +205,24 @@ def monitored(kind, name, method_name):
                     _lh.release(tag)
                 except Exception:  # noqa: BLE001
                     pass
-            _CallContext.stack.pop()
+            _CallContext.pop()
 
             if _enabled("exit"):
-                parts = ["%.1fs" % dt]
+                parts = [f"{dt:.1f}s"]
                 c = _cost_of(result)
                 if c is not None:
-                    parts.append("¥%.4f" % c)
+                    parts.append(f"¥{c:.4f}")
                 el = _elapsed_of(result)
                 if el is not None and abs(el - dt) > 0.5:
-                    parts.append("内部%.1fs" % el)
+                    parts.append(f"内部{el:.1f}s")
                 seed = getattr(result, "seed", None)
                 if seed:
-                    parts.append("seed=%s" % seed)
+                    parts.append(f"seed={seed}")
 
-                print("[插件] %-22s ← %s" % (tag, " ".join(parts)))
+                print(f'[插件] {tag:<22} ← {" ".join(parts)}')
 
                 if _verbose():
-                    print("         返回: %r" % (result,))
+                    print(f"         返回: {result!r}")
 
             return result
 
@@ -253,7 +276,7 @@ def wrap_all(registry=None):
         except Exception:  # noqa: BLE001
             continue
         for name in names:
-            key = "%s/%s" % (kind, name)
+            key = f"{kind}/{name}"
             if key in _wrapped:
                 continue
             try:

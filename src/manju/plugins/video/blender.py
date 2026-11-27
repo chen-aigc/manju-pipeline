@@ -21,13 +21,12 @@
     4. 分镜脚本里补一个 scene / camera / action 字段，告诉 3D 场景怎么演
 """
 import subprocess
-import time
 from pathlib import Path
 
-from ..base import ProviderError, VideoProvider, VideoResult
+from ..base import ProviderError, VideoProvider
 from ..registry import register
 from ... import config
-from ...core.cost import Cost, to_si
+from ...core.cost import to_si
 
 
 @register("video", "blender")
@@ -54,10 +53,7 @@ class BlenderRender(VideoProvider):
     def generate(self, image, prompt, duration=3.0,
                  first_frame=None, last_frame=None):
         raise ProviderError(
-            "Blender 3D 渲染还没实现。\n"
-            "  需要的输入：场景文件 + 相机/动作参数（不是一张图）\n"
-            "  补法见 plugins/video/blender.py 顶部注释\n"
-            "  当前 BLENDER_EXE=%r" % (getattr(config, "BLENDER_EXE", "") or "",),
+            f'Blender 3D 渲染还没实现。\n  需要的输入：场景文件 + 相机/动作参数（不是一张图）\n  补法见 plugins/video/blender.py 顶部注释\n  当前 BLENDER_EXE={getattr(config, "BLENDER_EXE", "") or ""!r}',
             provider="blender", retryable=False)
 
     def supports_keyframes(self):
@@ -83,7 +79,6 @@ class BlenderRender(VideoProvider):
                            encoding="utf-8", errors="replace",
                            timeout=timeout)
         if r.returncode != 0:
-            raise ProviderError("Blender 渲染失败：%s"
-                                % (r.stderr or "")[-300:],
+            raise ProviderError(f'Blender 渲染失败：{(r.stderr or "")[-300:]}',
                                 provider="blender")
         return sorted(Path(out_dir).glob("f_*.png"))
