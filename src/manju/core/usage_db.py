@@ -7,12 +7,22 @@
     1. 只追加不修改（append-only），便于审计
     2. 一次调用一行，同一个任务的所有调用共享 job_id
     3. token 和金额都存，便于交叉校验
+
+多机成本汇总（SPEND_REPORT_URL）：
+    每台机器各记各的，但画钱的时候要能合起来看。
+    这里不做分布式数据库——中心那台只要一个 SQLite 就够了：
+        · 子机器 record() 写完本地，顺手往中心 POST 一条
+        · 中心 report_remote() 收到后落库，用 (node, remote_id) 去重
+        · 前端按 node 分组，能看「谁花了多少」也能看总数
+    上报走后台线程 + 队列，失败只丢进重试队列，绝不影响主流程。
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -22,31 +32,36 @@ _LOCK = threading.Lock()
 _CONN: Optional[sqlite3.Connection] = None
 _DB_PATH: Optional[Path] = None
 
+# ---- 上报队列 ----
+_QUEUE: "list[dict]" = []
+_QUEUE_LOCK = threading.Lock()
+_SENDER: Optional[threading.Thread] = None
+_STOP = threading.Event()
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS calls (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts           TEXT    NOT NULL,           -- ISO 时间
-    job_id       TEXT,                       -- 任务 id（Web 上有）
-    project      TEXT,                       -- 项目名
-    chapter      INTEGER,                    -- 集数
-    shot         INTEGER,                    -- 镜头号
-    stage        TEXT,                       -- script/image/video/tts/bgm/edit/scene3d/radio
-    provider     TEXT,                       -- deepseek/doubao/jimeng/ark/blender...
-    model        TEXT,                       -- 具体模型名
-    -- 用量
+    ts           TEXT    NOT NULL,
+    job_id       TEXT,
+    project      TEXT,
+    chapter      INTEGER,
+    shot         INTEGER,
+    stage        TEXT,
+    provider     TEXT,
+    model        TEXT,
     tokens_in    INTEGER DEFAULT 0,
     tokens_out   INTEGER DEFAULT 0,
     tokens_total INTEGER DEFAULT 0,
-    images       INTEGER DEFAULT 0,          -- 出图张数
-    seconds      REAL    DEFAULT 0,          -- 视频秒数
-    chars        INTEGER DEFAULT 0,          -- 配音字符数
-    -- 成本（微元，1 元 = 1000000 微元，用整数避免浮点误差）
+    images       INTEGER DEFAULT 0,
+    seconds      REAL    DEFAULT 0,
+    chars        INTEGER DEFAULT 0,
     cost_micro   INTEGER DEFAULT 0,
-    cost_source  TEXT,                       -- api_return/unit_price/local_estimate/unknown
-    -- 状态
-    status       TEXT DEFAULT 'ok',          -- ok/failed/degraded/skipped
-    elapsed      REAL    DEFAULT 0,          -- 耗时秒
-    error        TEXT                        -- 错误信息（截断 500 字）
+    cost_source  TEXT,
+    status       TEXT DEFAULT 'ok',
+    elapsed      REAL    DEFAULT 0,
+    error        TEXT,
+    node         TEXT DEFAULT '',       -- 来源机器名（空 = 本机）
+    remote_id    TEXT DEFAULT ''        -- 上报去重键（本机记录为空）
 );
 
 CREATE INDEX IF NOT EXISTS idx_ts       ON calls(ts);
@@ -56,11 +71,23 @@ CREATE INDEX IF NOT EXISTS idx_provider ON calls(provider);
 CREATE INDEX IF NOT EXISTS idx_job      ON calls(job_id);
 
 CREATE TABLE IF NOT EXISTS daily (
-    day        TEXT PRIMARY KEY,             -- YYYY-MM-DD
+    day        TEXT PRIMARY KEY,
     calls      INTEGER DEFAULT 0,
     cost_micro INTEGER DEFAULT 0,
     tokens     INTEGER DEFAULT 0
 );
+"""
+
+# 注意：node / remote_id 的索引**不能**放在上面的 SCHEMA 里。
+# 老库里还没有这两列，executescript 执行到 CREATE INDEX ON calls(node)
+# 会抛 "no such column"，整个 _conn() 中断，后面的加列逻辑永远跑不到。
+# 所以迁移相关的语句统一放这里，在 ALTER TABLE 之后执行。
+MIGRATE_SQL = """
+CREATE INDEX IF NOT EXISTS idx_node ON calls(node);
+CREATE INDEX IF NOT EXISTS idx_job ON calls(job_id);
+CREATE INDEX IF NOT EXISTS idx_stage ON calls(stage);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_node_remote
+    ON calls(node, remote_id) WHERE remote_id != '';
 """
 
 
@@ -71,6 +98,26 @@ def _db_path() -> Path:
                     or (Path(config.ROOT) / "projects"))
         _DB_PATH = base / ".usage.db"
     return _DB_PATH
+
+
+def _ensure_columns(c: sqlite3.Connection) -> None:
+    """给老库补 node / remote_id 两列，然后建索引。
+
+    为什么分两步：
+        SQLite 的 ADD COLUMN 不能带 UNIQUE，而且老库里没有 node 列时，
+        直接 CREATE INDEX ON calls(node) 会报 "no such column"。
+        顺序必须是「先加列，再建索引」。
+    """
+    try:
+        cols = {r[1] for r in c.execute("PRAGMA table_info(calls)")}
+        if "node" not in cols:
+            c.execute("ALTER TABLE calls ADD COLUMN node TEXT DEFAULT ''")
+        if "remote_id" not in cols:
+            c.execute("ALTER TABLE calls ADD COLUMN remote_id TEXT DEFAULT ''")
+        c.executescript(MIGRATE_SQL)
+        c.commit()
+    except sqlite3.Error:
+        pass
 
 
 def _conn() -> sqlite3.Connection:
@@ -85,7 +132,6 @@ def _conn() -> sqlite3.Connection:
     conn = sqlite3.connect(str(p), timeout=15.0,
                            check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    # WAL：多进程读写不打架
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
@@ -94,9 +140,211 @@ def _conn() -> sqlite3.Connection:
         pass
     conn.executescript(SCHEMA)
     conn.commit()
+    _ensure_columns(conn)
 
     _CONN = conn
     return conn
+
+
+# ---------------- 多机上报 ----------------
+
+def node_name() -> str:
+    """本机在账本里的名字。默认取主机名，可用 SPEND_NODE_NAME 覆盖。"""
+    n = (getattr(config, "SPEND_NODE_NAME", "") or "").strip()
+    if n:
+        return n
+    try:
+        import socket
+        return socket.gethostname() or "unknown"
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+def report_url() -> str:
+    return (getattr(config, "SPEND_REPORT_URL", "") or "").strip().rstrip("/")
+
+
+def report_enabled() -> bool:
+    return bool(report_url())
+
+
+def _enqueue(rec: dict) -> None:
+    """把一条记录塞进上报队列，必要时启动发送线程。"""
+    global _SENDER
+    if not report_enabled():
+        return
+    with _QUEUE_LOCK:
+        if len(_QUEUE) > 2000:        # 防止网络长期不通把内存撑爆
+            _QUEUE.pop(0)
+        _QUEUE.append(rec)
+        need_start = _SENDER is None or not _SENDER.is_alive()
+    if need_start:
+        _SENDER = threading.Thread(target=_sender_loop,
+                                   name="usage-reporter", daemon=True)
+        _SENDER.start()
+
+
+def _sender_loop() -> None:
+    """后台发送。失败就留着，下次再试（最多攒 2000 条）。"""
+    import urllib.error
+    import urllib.request
+
+    # SPEND_REPORT_URL 约定填基础地址（http://host:port）。
+    # 但很多人会顺手把完整路径也填进去 —— 那样再拼一次就变成
+    # /api/usage/report/api/usage/report，永远 404、永远重试。
+    # 所以这里宽容一点：已经带路径就不重复拼。
+    base = report_url()
+    url = base if base.endswith("/api/usage/report") else base + "/api/usage/report"
+    key = (getattr(config, "SPEND_REPORT_KEY", "") or "").strip()
+    backoff = 1.0
+
+    while not _STOP.is_set():
+        batch: List[dict] = []
+        with _QUEUE_LOCK:
+            while _QUEUE and len(batch) < 50:
+                batch.append(_QUEUE.pop(0))
+
+        if not batch:
+            time.sleep(2.0)
+            continue
+
+        body = json.dumps({"records": batch}, ensure_ascii=False).encode()
+        headers = {"Content-Type": "application/json"}
+        if key:
+            headers["X-Report-Key"] = key
+
+        try:
+            req = urllib.request.Request(url, data=body, headers=headers,
+                                         method="POST")
+            with urllib.request.urlopen(req, timeout=8) as r:
+                if r.status != 200:
+                    raise RuntimeError("HTTP %d" % r.status)
+            backoff = 1.0
+        except Exception:  # noqa: BLE001
+            # 失败：放回队列头部，稍后重试
+            with _QUEUE_LOCK:
+                _QUEUE[0:0] = batch[:2000 - len(_QUEUE)]
+            time.sleep(min(backoff, 30.0))
+            backoff = min(backoff * 2, 30.0)
+
+
+def summary_by_job(job_id: str) -> Dict[str, Any]:
+    """某个任务按阶段汇总。返回 {total_yuan, breakdown{stage: yuan}, ...}。"""
+    out: Dict[str, Any] = {"total_yuan": 0.0, "breakdown": {},
+                           "shot_count": 0}
+    if not job_id:
+        return out
+    try:
+        with _LOCK:
+            c = _conn()
+            rows = c.execute(
+                "SELECT stage, SUM(cost_micro) AS cost FROM calls "
+                "WHERE job_id = ? GROUP BY stage", (job_id,)).fetchall()
+            shots = c.execute(
+                "SELECT COUNT(DISTINCT shot) AS n FROM calls "
+                "WHERE job_id = ? AND shot IS NOT NULL", (job_id,)).fetchone()
+    except Exception:  # noqa: BLE001
+        return out
+
+    total_micro = 0
+    for r in rows:
+        yuan = round((r["cost"] or 0) / 1e6, 4)
+        if yuan:
+            out["breakdown"][r["stage"] or "?"] = yuan
+        total_micro += r["cost"] or 0
+    out["total_yuan"] = round(total_micro / 1e6, 4)
+    out["shot_count"] = int(shots["n"] or 0) if shots else 0
+    return out
+
+
+def summary_by_shot(job_id: str, shot: int) -> Dict[str, Any]:
+    """某个任务里某一镜按阶段汇总。"""
+    out: Dict[str, Any] = {"total_yuan": 0.0, "breakdown": {}}
+    if not job_id or shot is None:
+        return out
+    try:
+        with _LOCK:
+            c = _conn()
+            rows = c.execute(
+                "SELECT stage, SUM(cost_micro) AS cost FROM calls "
+                "WHERE job_id = ? AND shot = ? GROUP BY stage",
+                (job_id, int(shot))).fetchall()
+    except Exception:  # noqa: BLE001
+        return out
+
+    total_micro = 0
+    for r in rows:
+        yuan = round((r["cost"] or 0) / 1e6, 4)
+        if yuan:
+            out["breakdown"][r["stage"] or "?"] = yuan
+        total_micro += r["cost"] or 0
+    out["total_yuan"] = round(total_micro / 1e6, 4)
+    return out
+
+
+def shot_totals_for_job(job_id: str) -> Dict[str, float]:
+    """某个任务下每镜的总花费（键是 shot_017 这种 id，值和 spend 的老格式对齐）。"""
+    out: Dict[str, float] = {}
+    if not job_id:
+        return out
+    try:
+        with _LOCK:
+            c = _conn()
+            rows = c.execute(
+                "SELECT shot, SUM(cost_micro) AS cost FROM calls "
+                "WHERE job_id = ? AND shot IS NOT NULL GROUP BY shot",
+                (job_id,)).fetchall()
+    except Exception:  # noqa: BLE001
+        return out
+    for r in rows:
+        if r["shot"] is None:
+            continue
+        out["shot_%03d" % int(r["shot"])] = round((r["cost"] or 0) / 1e6, 4)
+    return out
+
+
+def distinct_jobs(limit: int = 200) -> List[str]:
+    """有过花费记录的任务 id（按最近活跃排序）。"""
+    try:
+        with _LOCK:
+            c = _conn()
+            rows = c.execute(
+                "SELECT job_id, MAX(ts) AS last FROM calls "
+                "WHERE job_id != '' GROUP BY job_id "
+                "ORDER BY last DESC LIMIT ?", (limit,)).fetchall()
+        return [r["job_id"] for r in rows]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def summary_by_day(days: int = 7) -> Dict[str, Any]:
+    """最近 N 天每天的花费。"""
+    out: Dict[str, Any] = {"today": 0.0, "days": [], "total": 0.0}
+    try:
+        with _LOCK:
+            c = _conn()
+            rows = c.execute(
+                "SELECT substr(ts,1,10) AS day, SUM(cost_micro) AS cost "
+                "FROM calls GROUP BY substr(ts,1,10) "
+                "ORDER BY day DESC LIMIT ?", (max(1, days),)).fetchall()
+    except Exception:  # noqa: BLE001
+        return out
+
+    today_str = time.strftime("%Y-%m-%d")
+    total = 0.0
+    for r in rows:
+        amt = round((r["cost"] or 0) / 1e6, 4)
+        out["days"].append({"date": r["day"], "amount": amt})
+        total += amt
+        if r["day"] == today_str:
+            out["today"] = amt
+    out["total"] = round(total, 4)
+    return out
+
+
+def pending_reports() -> int:
+    with _QUEUE_LOCK:
+        return len(_QUEUE)
 
 
 def record(*, stage: str = "", provider: str = "", model: str = "",
@@ -119,8 +367,8 @@ def record(*, stage: str = "", provider: str = "", model: str = "",
                 "(ts, job_id, project, chapter, shot, stage, provider,"
                 " model, tokens_in, tokens_out, tokens_total, images,"
                 " seconds, chars, cost_micro, cost_source, status,"
-                " elapsed, error) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " elapsed, error, node, remote_id) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','')",
                 (ts, job_id or "", project or "", chapter, shot,
                  stage or "", provider or "", model or "",
                  int(tokens_in or 0), int(tokens_out or 0),
@@ -140,15 +388,175 @@ def record(*, stage: str = "", provider: str = "", model: str = "",
                 (day, int(cost_micro or 0), int(tokens_total or 0)))
 
             c.commit()
+
+        # 顺手上报中心（未配置就什么都不做）
+        if report_enabled():
+            _enqueue({
+                "remote_id": uuid.uuid4().hex,
+                "node": node_name(),
+                "ts": ts,
+                "job_id": job_id or "",
+                "project": project or "",
+                "chapter": chapter,
+                "shot": shot,
+                "stage": stage or "",
+                "provider": provider or "",
+                "model": model or "",
+                "tokens_in": int(tokens_in or 0),
+                "tokens_out": int(tokens_out or 0),
+                "tokens_total": int(tokens_total or 0),
+                "images": int(images or 0),
+                "seconds": float(seconds or 0),
+                "chars": int(chars or 0),
+                "cost_micro": int(cost_micro or 0),
+                "cost_source": cost_source or "",
+                "status": status or "ok",
+                "elapsed": float(elapsed or 0),
+                "error": (error or "")[:500],
+            })
     except Exception:  # noqa: BLE001
         pass
 
 
+# ---------- 外部上报的字段限制 ----------
+# 这些值来自别的机器，不能信任。只做「截断/归零」，不拒绝整批 ——
+# 一条坏记录应该被修好写进去，而不是让整批上报失败。
+MAX_STR = 100                # node / remote_id / stage / provider / model
+MAX_ERROR = 500              # error 文本
+MAX_TS = 32                  # 时间戳
+MAX_COST_MICRO = 10 ** 9     # 单条最多 ¥1000（正常一镜出图 ¥0.2，够用）
+MAX_COUNT = 10 ** 7          # tokens / images / chars / seconds 上限
+
+
+def _clean_str(v, limit=MAX_STR) -> str:
+    """转字符串 + 截断。"""
+    s = str(v if v is not None else "")
+    return s[:limit]
+
+
+def _clean_int(v, limit=MAX_COUNT) -> int:
+    """转整数 + 夹到 [0, limit]。非法值归零。"""
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return 0
+    if n < 0:
+        return 0
+    return min(n, limit)
+
+
+def _clean_float(v, limit=float(MAX_COUNT)) -> float:
+    """转浮点 + 夹到 [0, limit]。负数/NaN 归零。"""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return 0.0
+    if f < 0 or f != f:
+        return 0.0
+    return min(f, limit)
+
+
+def report_remote(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """接收其他机器上报的记录。重复的自动忽略。
+
+    去重靠 (node, remote_id) 唯一索引 + INSERT OR IGNORE：
+    网络抖动导致的重发不会把账记两遍。
+
+    所有字段都会先过一遍清洗：
+        · 字符串截断到 MAX_STR / MAX_ERROR
+        · 数值夹到 [0, 上限]，负数归零
+    被修正的字段数记在 sanitized 里返回，方便排查谁在乱报。
+    """
+    inserted = 0
+    skipped = 0
+    sanitized = 0
+    try:
+        with _LOCK:
+            c = _conn()
+            for r in records or []:
+                node = _clean_str(r.get("node")).strip()
+                rid = _clean_str(r.get("remote_id")).strip()
+                if not node or not rid:
+                    skipped += 1
+                    continue
+
+                # 数值先夹：负数会把账做负、极大值会把统计撑爆
+                raw_cost = r.get("cost_micro")
+                cost_micro = _clean_int(raw_cost, MAX_COST_MICRO)
+                if raw_cost is not None:
+                    try:
+                        if int(raw_cost) != cost_micro:
+                            sanitized += 1
+                    except (TypeError, ValueError):
+                        sanitized += 1
+
+                # 字符串字段超长也要计数：只截断不报，排查时看不到谁在乱发
+                for _k in ("error", "node", "remote_id", "job_id",
+                           "project", "stage", "provider", "model"):
+                    _v = r.get(_k)
+                    if _v is not None and len(str(_v)) > MAX_ERROR:
+                        sanitized += 1
+
+                tokens_total = _clean_int(r.get("tokens_total"))
+
+                ts = _clean_str(
+                    r.get("ts") or time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    MAX_TS)
+                day = ts[:10]
+                cur = c.execute(
+                    "INSERT OR IGNORE INTO calls "
+                    "(ts, job_id, project, chapter, shot, stage, provider,"
+                    " model, tokens_in, tokens_out, tokens_total, images,"
+                    " seconds, chars, cost_micro, cost_source, status,"
+                    " elapsed, error, node, remote_id) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (ts,
+                     _clean_str(r.get("job_id")),
+                     _clean_str(r.get("project")),
+                     _clean_int(r.get("chapter")) or None,
+                     _clean_int(r.get("shot")) or None,
+                     _clean_str(r.get("stage")),
+                     _clean_str(r.get("provider")),
+                     _clean_str(r.get("model")),
+                     _clean_int(r.get("tokens_in")),
+                     _clean_int(r.get("tokens_out")),
+                     tokens_total,
+                     _clean_int(r.get("images")),
+                     _clean_float(r.get("seconds")),
+                     _clean_int(r.get("chars")),
+                     cost_micro,
+                     _clean_str(r.get("cost_source")),
+                     _clean_str(r.get("status")) or "ok",
+                     _clean_float(r.get("elapsed")),
+                     _clean_str(r.get("error"), MAX_ERROR),
+                     node, rid))
+                if cur.rowcount:
+                    inserted += 1
+                    c.execute(
+                        "INSERT INTO daily (day, calls, cost_micro, tokens) "
+                        "VALUES (?, 1, ?, ?) "
+                        "ON CONFLICT(day) DO UPDATE SET "
+                        "  calls = calls + 1, "
+                        "  cost_micro = cost_micro + excluded.cost_micro, "
+                        "  tokens = tokens + excluded.tokens",
+                        (day, cost_micro, tokens_total))
+                else:
+                    skipped += 1
+            c.commit()
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": repr(exc)[:200],
+                "inserted": inserted, "skipped": skipped,
+                "sanitized": sanitized}
+    return {"ok": True, "inserted": inserted, "skipped": skipped,
+            "sanitized": sanitized}
+
+
+
 def query(project: str = "", chapter: int | None = None,
           stage: str = "", provider: str = "",
-          since: str = "", until: str = "",
+          since: str = "", until: str = "", node: str = "",
           limit: int = 500) -> List[Dict[str, Any]]:
-    """查明细。"""
+    """查明细。node 传非空值只查那台机器上报的。"""
     try:
         with _LOCK:
             c = _conn()
@@ -172,6 +580,9 @@ def query(project: str = "", chapter: int | None = None,
             if until:
                 sql += " AND ts <= ?"
                 args.append(until)
+            if node:
+                sql += " AND node = ?"
+                args.append(node)
             sql += " ORDER BY id DESC LIMIT ?"
             args.append(max(1, min(5000, int(limit))))
 
@@ -183,7 +594,7 @@ def query(project: str = "", chapter: int | None = None,
 
 def stats(project: str = "", chapter: int | None = None,
           since: str = "", until: str = "") -> Dict[str, Any]:
-    """汇总：按阶段、按服务商、按天。"""
+    """汇总：按阶段、按服务商、按天、按机器。"""
     try:
         with _LOCK:
             c = _conn()
@@ -234,6 +645,15 @@ def stats(project: str = "", chapter: int | None = None,
                 " GROUP BY substr(ts,1,10) ORDER BY day DESC LIMIT 60",
                 args).fetchall()
 
+            # 按机器分组：多机跑任务时看「谁花了多少」
+            # node 为空的是本机自己记的
+            by_node = c.execute(
+                "SELECT node, COUNT(*) AS n, SUM(cost_micro) AS cost, "
+                "SUM(tokens_total) AS tokens, SUM(images) AS images, "
+                "SUM(seconds) AS seconds "
+                "FROM calls " + where +
+                " GROUP BY node ORDER BY cost DESC", args).fetchall()
+
             return {
                 "total": {
                     "calls": total["n"] or 0,
@@ -251,6 +671,13 @@ def stats(project: str = "", chapter: int | None = None,
                 "by_day": [dict(r) | {
                     "cost_yuan": round((r["cost"] or 0) / 1e6, 4)}
                     for r in by_day],
+                "by_node": [
+                    dict(r) | {
+                        "node": r["node"] or node_name(),
+                        "cost_yuan": round((r["cost"] or 0) / 1e6, 4),
+                        "seconds": round(r["seconds"] or 0, 2),
+                    } for r in by_node
+                ],
             }
     except Exception as exc:  # noqa: BLE001
         return {"error": repr(exc)[:200], "total": {}, "by_stage": [],

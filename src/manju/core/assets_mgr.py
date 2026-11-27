@@ -31,10 +31,8 @@
     }
 """
 import json
-import shutil
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
 
 from . import atomic, integrity
 
@@ -78,13 +76,13 @@ class AssetInventory:
         if not d.exists():
             return []
         out = []
-        for p in sorted(d.glob("s%02d_*.mp3" % idx)):
+        for p in sorted(d.glob(f"s{idx:02d}_*.mp3")):
             out.append(p)
         return out
 
     def _variants(self, idx):
         """第 idx 镜的变体数。"""
-        vdir = self.chapter_dir / "images" / "variants" / ("shot_%03d" % idx)
+        vdir = self.chapter_dir / "images" / "variants" / (f"shot_{idx:03d}")
         if not vdir.exists():
             return 0
         return len([p for p in vdir.iterdir()
@@ -168,7 +166,7 @@ class AssetInventory:
             ss = None
             if story_state and isinstance(story_state, dict):
                 shots = story_state.get("shots") or {}
-                for key in ("shot_%03d" % idx, "shot_%02d" % idx):
+                for key in (f"shot_{idx:03d}", f"shot_{idx:02d}"):
                     if key in shots:
                         ss = shots[key]
                         break
@@ -177,15 +175,15 @@ class AssetInventory:
             cons = None
             if consistency and isinstance(consistency, dict):
                 for x in (consistency.get("shots") or []):
-                    if x.get("shot_id") in ("shot_%03d" % idx,
-                                            "shot_%02d" % idx,
-                                            "shot_%d" % idx):
+                    if x.get("shot_id") in (f"shot_{idx:03d}",
+                                            f"shot_{idx:02d}",
+                                            f"shot_{idx}"):
                         cons = {"level": x.get("level"),
                                 "scores": x.get("scores")}
                         break
 
             items.append({
-                "shot_id": "shot_%03d" % idx,
+                "shot_id": f"shot_{idx:03d}",
                 "index": idx,
                 "shot_type": meta.get("shot_type") or "",
                 "characters": meta.get("characters") or [],
@@ -228,8 +226,8 @@ class AssetReplacer:
         """替换静帧。"""
         d = self.chapter_dir / "images"
         d.mkdir(parents=True, exist_ok=True)
-        target = d / ("shot_%02d.png" % idx)
-        shot_id = "shot_%03d" % idx
+        target = d / (f"shot_{idx:02d}.png")
+        shot_id = f"shot_{idx:03d}"
 
         # 备份旧的（如果存在）
         backup_path = None
@@ -244,7 +242,7 @@ class AssetReplacer:
         atomic.atomic_copy(Path(src_file), target)
         ok, why = integrity.validate_image(target)
         if not ok:
-            return False, "图片校验失败：%s" % why
+            return False, f"图片校验失败：{why}"
 
         # 新文件也记一个版本（标记来源为上传）
         try:
@@ -265,8 +263,8 @@ class AssetReplacer:
         """替换视频。"""
         d = self.chapter_dir / "videos"
         d.mkdir(parents=True, exist_ok=True)
-        target = d / ("shot_%02d.mp4" % idx)
-        shot_id = "shot_%03d" % idx
+        target = d / (f"shot_{idx:02d}.mp4")
+        shot_id = f"shot_{idx:03d}"
 
         backup_path = None
         if backup and target.exists():
@@ -279,7 +277,7 @@ class AssetReplacer:
         atomic.atomic_copy(Path(src_file), target)
         ok, why = integrity.validate_video(target)
         if not ok:
-            return False, "视频校验失败：%s" % why
+            return False, f"视频校验失败：{why}"
 
         try:
             from .versioning import ShotVersions
@@ -303,7 +301,7 @@ class AssetReplacer:
         d.mkdir(parents=True, exist_ok=True)
         target = d / (("shot_%02d.png" if kind == "image"
                        else "shot_%02d.mp4") % idx)
-        ok, msg = sv.restore("shot_%03d" % idx, version, target)
+        ok, msg = sv.restore(f"shot_{idx:03d}", version, target)
         return ok, msg
 
 
@@ -330,19 +328,19 @@ class BatchOps:
         total_size = 0
 
         for idx in shot_indices:
-            info = {"index": idx, "shot_id": "shot_%03d" % idx}
+            info = {"index": idx, "shot_id": f"shot_{idx:03d}"}
             if op == "redo":
                 # 要删的状态条目
                 info["action"] = "清除状态，下次重新生成"
             elif op == "choose":
                 ver = extra.get("version") or "v001"
-                info["action"] = "选用 %s" % ver
+                info["action"] = f"选用 {ver}"
             elif op == "priority":
                 info["action"] = "标记高优先级"
             elif op == "delete":
                 n = 0
-                for pat, sub in ((("shot_%02d.png" % idx), "images"),
-                                 (("shot_%02d.mp4" % idx), "videos")):
+                for pat, sub in (((f"shot_{idx:02d}.png"), "images"),
+                                 ((f"shot_{idx:02d}.mp4"), "videos")):
                     p = self.chapter_dir / sub / pat
                     if p.exists():
                         n += size_of(p)
@@ -376,7 +374,7 @@ class BatchOps:
         elif op == "delete":
             result = self._batch_delete(shot_indices, user=user)
         else:
-            result["failed"] = [{"error": "未知操作：%s" % op}]
+            result["failed"] = [{"error": f"未知操作：{op}"}]
 
         return result
 
@@ -390,14 +388,14 @@ class BatchOps:
         try:
             data = json.loads(state_file.read_text(encoding="utf-8"))
         except Exception as exc:  # noqa: BLE001
-            out["failed"] = [{"error": "state.json 解析失败：%r" % exc}]
+            out["failed"] = [{"error": f"state.json 解析失败：{exc!r}"}]
             return out
 
         items = data.get("items") or {}
         for idx in indices:
             cleared = False
             for prefix in ("image", "video", "audio"):
-                key = "%s_%02d" % (prefix, idx)
+                key = f"{prefix}_{idx:02d}"
                 if key in items:
                     items.pop(key)
                     cleared = True
@@ -417,7 +415,7 @@ class BatchOps:
         out = {"op": "choose", "version": version, "success": [], "failed": []}
         sv = ShotVersions(self.chapter_dir, kind="image")
         for idx in indices:
-            shot_id = "shot_%03d" % idx
+            shot_id = f"shot_{idx:03d}"
             ok, msg = sv.choose(shot_id, version)
             if ok:
                 out["success"].append(idx)
@@ -426,7 +424,7 @@ class BatchOps:
 
             # 同时把变体还原为正式素材
             d = self.chapter_dir / "images"
-            target = d / ("shot_%02d.png" % idx)
+            target = d / (f"shot_{idx:02d}.png")
             try:
                 sv.restore(shot_id, version, target)
             except Exception:  # noqa: BLE001
@@ -444,13 +442,13 @@ class BatchOps:
 
         to_remove = []
         for idx in indices:
-            for name, sub in ((("shot_%02d.png" % idx), "images"),
-                              (("shot_%02d.mp4" % idx), "videos"),
-                              (("shot_%02d.jpg" % idx), "images")):
+            for name, sub in (((f"shot_{idx:02d}.png"), "images"),
+                              ((f"shot_{idx:02d}.mp4"), "videos"),
+                              ((f"shot_{idx:02d}.jpg"), "images")):
                 p = self.chapter_dir / sub / name
                 if p.exists():
                     to_remove.append(p)
-            for p in (self.chapter_dir / "audio").glob("s%02d_*.mp3" % idx):
+            for p in (self.chapter_dir / "audio").glob(f"s{idx:02d}_*.mp3"):
                 to_remove.append(p)
 
         if not to_remove:
@@ -461,7 +459,7 @@ class BatchOps:
 
         if use_trash:
             tid = trash.move(to_remove, op="batch.delete", user=user,
-                             note="批量删除 %d 个镜头" % len(indices))
+                             note=f"批量删除 {len(indices)} 个镜头")
             out["trash_id"] = tid
             if tid:
                 out["success"] = list(indices)

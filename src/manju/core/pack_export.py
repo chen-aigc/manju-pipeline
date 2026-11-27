@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import sys
 import time
 import zipfile
 from dataclasses import dataclass, field
@@ -51,6 +50,9 @@ class ShotEntry:
     start_time: float = 0.0        # 在整条时间轴上的起始秒
     image_src: Any = None          # 源文件绝对路径
     video_src: Any = None          # 源文件绝对路径
+    # 音效提示与转场：管线只出「该找什么」，音频文件由剪辑从音效库拖
+    sfx: str = ""
+    transition: str = ""
 
 
 @dataclass
@@ -89,7 +91,7 @@ class PackBuilder:
 
         # 输出目录
         safe_name = self._safe(project)
-        self.pack_name = "素材包_%s_第%02d集" % (safe_name, self.chapter)
+        self.pack_name = f"素材包_{safe_name}_第{self.chapter:02d}集"
         self.pack_dir = self.chapter_dir / self.pack_name
 
         self.shots: List[ShotEntry] = []
@@ -108,12 +110,12 @@ class PackBuilder:
         """读剧本。"""
         p = self.chapter_dir / "script.json"
         if not p.exists():
-            self.warnings.append("剧本不存在：%s" % p.name)
+            self.warnings.append(f"剧本不存在：{p.name}")
             return None
         try:
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception as exc:  # noqa: BLE001
-            self.warnings.append("剧本读取失败：%r" % exc)
+            self.warnings.append(f"剧本读取失败：{exc!r}")
             return None
 
     def scan(self) -> None:
@@ -142,6 +144,8 @@ class PackBuilder:
                 dialogues=list(s.get("dialogues") or []),
                 image_prompt=str(s.get("image_prompt") or ""),
                 start_time=round(t, 3),
+                sfx=str(s.get("sfx") or ""),
+                transition=str(s.get("transition") or ""),
             )
 
             # 找图（按目录优先级找第一个存在的）
@@ -149,30 +153,30 @@ class PackBuilder:
                 if not d.exists():
                     continue
                 found = None
-                for cand in (d / ("shot_%02d.png" % idx),
-                             d / ("shot_%03d.png" % idx)):
+                for cand in (d / (f"shot_{idx:02d}.png"),
+                             d / (f"shot_{idx:03d}.png")):
                     if cand.exists():
                         found = cand
                         break
                 if found:
-                    entry.image = "01_分镜图/%s" % found.name
+                    entry.image = f"01_分镜图/{found.name}"
                     entry.image_src = found
                     break
             if not entry.image:
-                self.warnings.append("镜 %02d 缺图片" % idx)
+                self.warnings.append(f"镜 {idx:02d} 缺图片")
 
             # 找视频
             for d in self.vid_dirs:
                 if not d.exists():
                     continue
                 found = None
-                for cand in (d / ("shot_%02d.mp4" % idx),
-                             d / ("shot_%03d.mp4" % idx)):
+                for cand in (d / (f"shot_{idx:02d}.mp4"),
+                             d / (f"shot_{idx:03d}.mp4")):
                     if cand.exists():
                         found = cand
                         break
                 if found:
-                    entry.video = "02_视频片段/%s" % found.name
+                    entry.video = f"02_视频片段/{found.name}"
                     entry.video_src = found
                     break
 
@@ -279,10 +283,10 @@ class PackBuilder:
                 shot = int(item.get("shot") or 0)
                 # 文件名：角色_镜04_文本前8字.mp3
                 safe_text = self._safe(text[:8]).strip() or "audio"
-                name = "%s_镜%02d_%s.mp3" % (role, shot, safe_text)
+                name = f"{role}_镜{shot:02d}_{safe_text}.mp3"
                 shutil.copy2(src, dest / name)
                 self.audio.append(AudioEntry(
-                    file="03_配音/%s" % name,
+                    file=f"03_配音/{name}",
                     role=role, text=text, shot=shot,
                     start=float(item.get("start") or 0),
                     duration=float(item.get("dur") or 0),
@@ -297,7 +301,7 @@ class PackBuilder:
                 continue
             for f in sorted(d.glob("*.mp3")):
                 shutil.copy2(f, dest / f.name)
-                self.audio.append(AudioEntry(file="03_配音/%s" % f.name))
+                self.audio.append(AudioEntry(file=f"03_配音/{f.name}"))
             if self.audio:
                 return
 
@@ -314,7 +318,7 @@ class PackBuilder:
                 continue
             for f in mp3s:
                 shutil.copy2(f, dest / f.name)
-                self.audio.append(AudioEntry(file="03_配音/%s" % f.name))
+                self.audio.append(AudioEntry(file=f"03_配音/{f.name}"))
             if self.audio:
                 return
 
@@ -329,7 +333,7 @@ class PackBuilder:
             for d in s.dialogues:
                 t = str(d.get("text") or "").strip()
                 if t:
-                    texts.append("%s：%s" % (d.get("role", ""), t)
+                    texts.append(f'{d.get("role", "")}：{t}'
                                  if d.get("role") else t)
             if not texts:
                 continue
@@ -338,7 +342,7 @@ class PackBuilder:
             start = self._srt_time(s.start_time)
             end = self._srt_time(s.start_time + s.duration * 0.8)
             lines.append(str(n))
-            lines.append("%s --> %s" % (start, end))
+            lines.append(f"{start} --> {end}")
             lines.append(" ".join(texts))
             lines.append("")
 
@@ -360,9 +364,7 @@ class PackBuilder:
                     continue
                 n += 1
                 lines.append(str(n))
-                lines.append("%s --> %s" % (
-                    self._srt_time(s.start_time),
-                    self._srt_time(s.start_time + s.duration * 0.7)))
+                lines.append(f"{self._srt_time(s.start_time)} --> {self._srt_time(s.start_time + s.duration * 0.7)}")
                 lines.append(t)
                 lines.append("")
         return lines
@@ -373,7 +375,7 @@ class PackBuilder:
         m = int((sec % 3600) // 60)
         s = int(sec % 60)
         ms = int((sec - int(sec)) * 1000)
-        return "%02d:%02d:%02d,%03d" % (h, m, s, ms)
+        return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
     def _write_timeline(self, dest: Path) -> None:
         """写 manifest.json 和 timeline.csv。"""
@@ -396,6 +398,8 @@ class PackBuilder:
                     "video": s.video,
                     "narration": s.narration,
                     "dialogues": s.dialogues,
+                    "sfx": s.sfx,
+                    "transition": s.transition,
                 }
                 for s in self.shots
             ],
@@ -414,18 +418,22 @@ class PackBuilder:
             encoding="utf-8")
 
         # CSV（Excel 友好）
-        rows = ["镜号,起始秒,时长秒,景别,场景,角色,画面文件,视频文件,台词"]
+        # 多出「音效提示」「转场」两列：
+        #   音效只给提示词，不给音频文件——剪辑有专业音效库，
+        #   管线负责告诉他这一镜该找什么，人工负责音画对齐。
+        rows = ["镜号,起始秒,时长秒,景别,场景,角色,画面文件,视频文件,台词,音效提示,转场"]
         for s in self.shots:
             dial = " / ".join(
-                "%s:%s" % (d.get("role", ""), d.get("text", ""))
+                f'{d.get("role", "")}:{d.get("text", "")}'
                 for d in s.dialogues) or ""
-            rows.append('%d,%.2f,%.2f,%s,%s,%s,%s,%s,"%s"' % (
+            rows.append('%d,%.2f,%.2f,%s,%s,%s,%s,%s,"%s",%s,%s' % (
                 s.index, s.start_time, s.duration,
                 s.shot_type, s.scene,
                 "/".join(s.characters),
                 Path(s.image).name if s.image else "",
                 Path(s.video).name if s.video else "",
-                dial.replace('"', '"')))
+                dial.replace('"', '"'),
+                s.sfx, s.transition))
         atomic.atomic_write_text(
             dest / "timeline.csv", "\n".join(rows), encoding="utf-8-sig")
 
@@ -529,17 +537,15 @@ class PackBuilder:
         check = ["素材包自检", "=" * 40, ""]
         miss_img = [s.index for s in self.shots if not s.image]
         miss_vid = [s.index for s in self.shots if not s.video]
-        check.append("镜头总数: %d" % len(self.shots))
-        check.append("有图片: %d" % (len(self.shots) - len(miss_img)))
-        check.append("有视频: %d" % (len(self.shots) - len(miss_vid)))
-        check.append("音频条数: %d" % len(self.audio))
+        check.append(f"镜头总数: {len(self.shots)}")
+        check.append(f"有图片: {len(self.shots) - len(miss_img)}")
+        check.append(f"有视频: {len(self.shots) - len(miss_vid)}")
+        check.append(f"音频条数: {len(self.audio)}")
         check.append("")
         if miss_img:
-            check.append("缺图片的镜头: %s"
-                         % ", ".join("%02d" % i for i in miss_img))
+            check.append(f'缺图片的镜头: {", ".join(f"{i:02d}" for i in miss_img)}')
         if miss_vid:
-            check.append("缺视频的镜头（用静态图代替）: %s"
-                         % ", ".join("%02d" % i for i in miss_vid))
+            check.append(f'缺视频的镜头（用静态图代替）: {", ".join(f"{i:02d}" for i in miss_vid)}')
         if self.warnings:
             check.append("")
             check.append("警告:")
@@ -573,11 +579,11 @@ def export_pack(project: str, chapter: int,
     if chapter_dir is None:
         base = Path(getattr(config, "PROJECTS_DIR",
                             Path(config.ROOT) / "projects"))
-        chapter_dir = base / project / ("chapter_%03d" % int(chapter))
+        chapter_dir = base / project / (f"chapter_{int(chapter):03d}")
 
     chapter_dir = Path(chapter_dir)
     if not chapter_dir.exists():
-        return {"ok": False, "error": "章节目录不存在：%s" % chapter_dir}
+        return {"ok": False, "error": f"章节目录不存在：{chapter_dir}"}
 
     b = PackBuilder(chapter_dir, project, chapter)
     return b.build(zip_it=zip_it, with_video=with_video)

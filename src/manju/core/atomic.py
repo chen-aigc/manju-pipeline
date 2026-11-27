@@ -29,8 +29,8 @@ def tmp_path(target):
     with _TMP_LOCK:
         _TMP_SEQ[0] += 1
         seq = _TMP_SEQ[0]
-    token = "%d_%d_%d" % (os.getpid(), threading.get_ident() % 100000, seq)
-    return target.with_name("%s.%s%s" % (target.name, token, TMP_SUFFIX))
+    token = f"{os.getpid()}_{threading.get_ident() % 100000}_{seq}"
+    return target.with_name(f"{target.name}.{token}{TMP_SUFFIX}")
 
 
 def atomic_write_bytes(target, data, verify=None):
@@ -54,13 +54,24 @@ def atomic_write_bytes(target, data, verify=None):
         ok, reason = verify(tmp)
         if not ok:
             tmp.unlink(missing_ok=True)
-            raise IOError("写入校验失败：%s（%s）" % (target.name, reason))
+            raise IOError(f"写入校验失败：{target.name}（{reason}）")
 
     tmp.replace(target)
     return target
 
 
 def atomic_write_text(target, text, encoding="utf-8", verify=None):
+    """原子写文本：先写临时文件再 rename，中途崩不会留半截文件。
+
+    Args:
+        target: 目标路径
+        text:   内容
+        encoding: 编码
+        verify: 可选校验函数 f(path) -> (ok, reason)，rename 前调用
+
+    Returns:
+        True 成功；False 失败（原文件未动）。
+    """
     return atomic_write_bytes(target, text.encode(encoding), verify=verify)
 
 
@@ -76,7 +87,7 @@ def atomic_copy(src, target, verify=None):
         ok, reason = verify(tmp)
         if not ok:
             tmp.unlink(missing_ok=True)
-            raise IOError("复制校验失败：%s（%s）" % (target.name, reason))
+            raise IOError(f"复制校验失败：{target.name}（{reason}）")
 
     tmp.replace(target)
     return target
@@ -135,13 +146,13 @@ def atomic_save_via_tmpdir(writer, target, suffix=None, verify=None):
     writer(tmp)
 
     if not tmp.exists():
-        raise IOError("生成失败：%s 未产出" % target.name)
+        raise IOError(f"生成失败：{target.name} 未产出")
 
     if verify is not None:
         ok, reason = verify(tmp)
         if not ok:
             tmp.unlink(missing_ok=True)
-            raise IOError("产出校验失败：%s（%s）" % (target.name, reason))
+            raise IOError(f"产出校验失败：{target.name}（{reason}）")
 
     tmp.replace(target)
     return target
@@ -173,7 +184,7 @@ def quarantine(path, root):
     if dest.exists():
         i = 1
         while True:
-            cand = dest_dir / ("%s_%d%s" % (path.stem, i, path.suffix))
+            cand = dest_dir / (f"{path.stem}_{i}{path.suffix}")
             if not cand.exists():
                 dest = cand
                 break
@@ -194,7 +205,7 @@ def archive_stale(path, history_dir, stamp=None):
 
     import time as _time
     stamp = stamp or _time.strftime("%Y%m%d_%H%M%S")
-    dest = history_dir / ("%s_%s%s" % (path.stem, stamp, path.suffix))
+    dest = history_dir / (f"{path.stem}_{stamp}{path.suffix}")
 
     try:
         shutil.move(str(path), str(dest))

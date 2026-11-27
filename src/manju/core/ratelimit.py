@@ -89,8 +89,8 @@ class RateLimiter:
         if key in mapping:
             return mapping[key]
         kind = key.split("/")[0] if "/" in key else ""
-        if kind and ("%s/*" % kind) in mapping:
-            return mapping["%s/*" % kind]
+        if kind and (f"{kind}/*") in mapping:
+            return mapping[f"{kind}/*"]
         return default
 
     # ---------------- 日配额 ----------------
@@ -112,7 +112,7 @@ class RateLimiter:
                 limit_daily = self._get(self.daily, key, self.default_daily)
                 if limit_daily > 0 and self._daily[key] >= limit_daily:
                     raise RuntimeError(
-                        "已超出 %s 的日配额（%d 次）" % (key, limit_daily))
+                        f"已超出 {key} 的日配额（{limit_daily} 次）")
 
                 # 2. 并发上限
                 limit_conc = self._get(self.concurrency, key,
@@ -142,7 +142,7 @@ class RateLimiter:
 
             if time.time() >= deadline:
                 raise TimeoutError(
-                    "等待 %s 的限速槽位超时（%s）" % (key, wait_reason))
+                    f"等待 {key} 的限速槽位超时（{wait_reason}）")
             time.sleep(poll)
 
     def release(self, key):

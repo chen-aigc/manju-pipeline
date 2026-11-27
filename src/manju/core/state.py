@@ -65,7 +65,7 @@ class StateStore:
                         print("[state] 主文件损坏，已从备份恢复")
                     return tag
             except Exception as exc:  # noqa: BLE001
-                print("[state] %s 解析失败：%r" % (src.name, exc))
+                print(f"[state] {src.name} 解析失败：{exc!r}")
 
         self.data = self._empty()
         self.data["recovered_from"] = "empty"
@@ -144,7 +144,7 @@ class StateStore:
             if not ok:
                 plan[key] = "quarantine"
                 self.set_item(key, ItemStatus.PENDING,
-                              note="校验失败：%s" % reason)
+                              note=f"校验失败：{reason}")
                 continue
 
             if st in ItemStatus.DONE:
@@ -174,9 +174,7 @@ class StateStore:
         return adopted
 
     def __repr__(self):
-        return "<StateStore %s stage=%s items=%d cost=%d丝>" % (
-            self.path.parent.name, self.data.get("stage"),
-            len(self.data.get("items", {})), self.data.get("cost_si", 0))
+        return f'<StateStore {self.path.parent.name} stage={self.data.get("stage")} items={len(self.data.get("items", {}))} cost={self.data.get("cost_si", 0)}丝>'
 
 
 def prepare_workdir(chapter_dir, project_root=None):

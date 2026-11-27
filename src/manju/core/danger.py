@@ -28,7 +28,7 @@ import json
 import secrets
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List
 
 
 # 操作类型 → 描述和危险等级
@@ -152,7 +152,7 @@ class DangerManager:
         """
         info = OPS.get(op)
         if not info:
-            return None, "未知操作：%s（可选：%s）" % (op, ", ".join(OPS))
+            return None, f'未知操作：{op}（可选：{", ".join(OPS)}）'
 
         with self._lock:
             self._cleanup_expired()
@@ -190,13 +190,13 @@ class DangerManager:
     def _warning_text(self, op, params, preview):
         """生成给人看的警告文案。"""
         info = OPS.get(op, {})
-        lines = ["即将执行：**%s**" % info.get("name", op),
-                 "说明：%s" % info.get("desc", "")]
+        lines = [f'即将执行：**{info.get("name", op)}**',
+                 f'说明：{info.get("desc", "")}']
         if preview:
             if preview.get("freed_mb"):
-                lines.append("将释放：**%.1f MB**" % preview["freed_mb"])
+                lines.append(f'将释放：**{preview["freed_mb"]:.1f} MB**')
             if preview.get("affected_count"):
-                lines.append("影响条目：**%d** 个" % preview["affected_count"])
+                lines.append(f'影响条目：**{preview["affected_count"]}** 个')
             if preview.get("summary"):
                 lines.append(preview["summary"])
         lines.append("此操作不可撤销，请确认。")
@@ -256,9 +256,7 @@ class DangerManager:
             # 只有显式传了 params 才校验（None 跳过，用于"只看状态"）
             if params is not None:
                 if self._hash_params(params) != p["params_hash"]:
-                    return False, ("参数与申请时不一致，请重新发起"
-                                   "（申请时：%r，现在：%r）"
-                                   % (p["params"], params))
+                    return False, (f'参数与申请时不一致，请重新发起（申请时：{p["params"]!r}，现在：{params!r}）')
 
             return True, {
                 "op": p["op"],
@@ -295,24 +293,24 @@ class DangerManager:
             level = info.get("level", "info")
             name = info.get("name", op)
 
-            lines = ["**操作**：%s" % name,
-                     "**发起人**：%s" % (user or "未知"),
-                     "**时间**：%s" % time.strftime("%Y-%m-%d %H:%M:%S")]
+            lines = [f"**操作**：{name}",
+                     f'**发起人**：{user or "未知"}',
+                     f'**时间**：{time.strftime("%Y-%m-%d %H:%M:%S")}']
 
             if params:
                 for k, v in params.items():
                     if isinstance(v, (str, int, float, bool)):
-                        lines.append("**%s**：%s" % (k, v))
+                        lines.append(f"**{k}**：{v}")
 
             if isinstance(result, dict):
                 if result.get("freed_mb"):
-                    lines.append("**释放空间**：%.1f MB" % result["freed_mb"])
+                    lines.append(f'**释放空间**：{result["freed_mb"]:.1f} MB')
                 if result.get("removed_count"):
-                    lines.append("**删除条目**：%d 个" % result["removed_count"])
+                    lines.append(f'**删除条目**：{result["removed_count"]} 个')
                 if result.get("msg"):
-                    lines.append("**结果**：%s" % result["msg"])
+                    lines.append(f'**结果**：{result["msg"]}')
                 if result.get("failed_count"):
-                    lines.append("**失败**：%d 个" % result["failed_count"])
+                    lines.append(f'**失败**：{result["failed_count"]} 个')
 
             title = {"error": "🔴 危险操作已执行",
                      "warn": "⚠️ 删除操作已执行",

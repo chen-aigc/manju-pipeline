@@ -12,12 +12,11 @@
 import json
 import shutil
 import time
-import traceback
 from pathlib import Path
 
 from . import atomic, integrity, lock, state
 from .cost import Cost, CostLedger, fmt_yuan
-from .. import config, memory as mem_mod, shots as shots_mod, subtitles
+from .. import config, memory as mem_mod, shots as shots_mod
 from .. import tts as tts_mod
 from ..plugins import base as pbase, registry
 
@@ -69,7 +68,7 @@ class Orchestrator:
 
         self.dir = Path(project_dir or (Path(config.PROJECTS_DIR) / project_name))
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.chapter_dir = self.dir / ("chapter_%03d" % self.chapter)
+        self.chapter_dir = self.dir / (f"chapter_{self.chapter:03d}")
         for sub in ("images", "audio", "videos", "manual", "manual_todo"):
             (self.chapter_dir / sub).mkdir(parents=True, exist_ok=True)
 
@@ -88,9 +87,13 @@ class Orchestrator:
                 chars_dir = Path(config.ASSETS_DIR) / "characters"
                 self.story_hooks = StoryHooks(self.chapter_dir, chars_dir)
             except Exception as exc:  # noqa: BLE001
-                print("[编排] 剧情钩子初始化失败（不影响主流程）：%s" % exc)
+                print(f"[编排] 剧情钩子初始化失败（不影响主流程）：{exc}")
 
-        self._providers = providers or {}
+        # 拷贝一份再用。p() 会把「插件名字」换成「插件实例」缓存在这里，
+        # 如果直接用调用方的 dict，就会把 job.providers 也改掉 ——
+        # 那份 dict 是要序列化存盘的，塞进对象之后 _jobs.json 就写不进去了
+        # （实测报 "Object of type MockScript is not JSON serializable"）。
+        self._providers = dict(providers) if providers else {}
         self._log = None
         self._todos = []
 
@@ -122,7 +125,7 @@ class Orchestrator:
         if p is None:
             return
         p.start_stage(self.job_id, stage, total=total, label=stage)
-        p.log(self.job_id, "阶段 %s 开始（共 %d 项）" % (stage, total))
+        p.log(self.job_id, f"阶段 {stage} 开始（共 {total} 项）")
 
     def _prog_item(self, stage, item_key, label=""):
         p = self._prog()
@@ -140,26 +143,28 @@ class Orchestrator:
 
     # ---------------- 成本记账 ----------------
     def _spend(self, stage, shot_idx=None, amount=0.0):
-        """记一笔成本到全局追踪器，并检查告警。"""
+        """检查这一笔花完之后有没有超预算（不负责记账）。
+
+        为什么不再在这里记账：
+            记账已经在 _record() 里做了 —— 它调 usage_db.record(...)
+            把 stage / job_id / shot / cost_micro 一并写进明细库。
+            这里原来还会再写一遍 spend.json，等于同一个系统两本账，
+            展示层还因此出现过两个对不上的「累计花费」（¥26.85 vs ¥14.12）。
+            现在 usage.db 是唯一数据源，这个方法只做告警判断。
+        """
         if not amount or float(amount) <= 0:
             return
         try:
             from .spend import spend
         except Exception as exc:  # noqa: BLE001
-            print("[成本] 导入 spend 失败：%r" % exc)
+            print(f"[成本] 导入 spend 失败：{exc!r}")
             return
 
         try:
             from .alerting import alerts, cost_alert
 
-            amt = float(amount)
             job_id = self.job_id or "manual"
-            shot_id = "shot_%03d" % int(shot_idx) if shot_idx is not None else None
-
-            if shot_id:
-                spend.add_shot_cost(job_id, shot_id, stage, amt)
-            else:
-                spend.add_job_cost(job_id, stage, amt)
+            shot_id = f"shot_{int(shot_idx):03d}" if shot_idx is not None else None
 
             # 告警（走统一告警系统，带去重）
             spend.load_budget_from_config()
@@ -177,9 +182,8 @@ class Orchestrator:
                 j = spend.job_summary(job_id)
                 if j["total"] > b["per_job"]:
                     alerts.emit(
-                        "cost", "%s/total" % job_id, "error",
-                        "任务 %s 累计 ¥%.3f 超过阈值 ¥%.2f"
-                        % (job_id, j["total"], b["per_job"]),
+                        "cost", f"{job_id}/total", "error",
+                        f'任务 {job_id} 累计 ¥{j["total"]:.3f} 超过阈值 ¥{b["per_job"]:.2f}',
                         value=round(j["total"], 4), limit=b["per_job"],
                         job_id=job_id)
 
@@ -189,10 +193,10 @@ class Orchestrator:
                 if today > b["daily"]:
                     alerts.emit(
                         "cost", "daily", "error",
-                        "今日累计 ¥%.2f 超过阈值 ¥%.2f" % (today, b["daily"]),
+                        f'今日累计 ¥{today:.2f} 超过阈值 ¥{b["daily"]:.2f}',
                         value=round(today, 4), limit=b["daily"])
         except Exception as exc:  # noqa: BLE001
-            print("[成本] 记账失败：%r" % exc)
+            print(f"[成本] 记账失败：{exc!r}")
 
     # ---------------- 剧情状态推断 ----------------
     def _infer_story_state(self, shot):
@@ -267,7 +271,7 @@ class Orchestrator:
 
             # 3) 分镜里显式给的字段
             for f in ("clothing", "wounds", "dirt", "hair_state", "emotion"):
-                v = shot.get(f) or shot.get("%s_%s" % (name, f))
+                v = shot.get(f) or shot.get(f"{name}_{f}")
                 if v and not st.get(f):
                     st[f] = v
 
@@ -395,7 +399,7 @@ class Orchestrator:
                 images=int(images or 0),
                 seconds=float(seconds or 0),
                 chars=int(chars or 0),
-                cost_micro=si2 * 10000,   # 1 丝 = 0.0001 元 = 10000 微元
+                cost_micro=si2 * 100,   # 1 元 = 10000 丝 = 1000000 微元，所以 1 丝 = 100 微元
                 cost_source=cost.source.value,
                 status=status, elapsed=elapsed, error=msg)
         except Exception:  # noqa: BLE001
@@ -410,6 +414,8 @@ class Orchestrator:
 
     # ---------------- 主流程 ----------------
     def run(self, stages=None):
+        from .circuit import CircuitOpen
+
         stages = stages or STAGES
         t_all = time.time()
 
@@ -452,17 +458,26 @@ class Orchestrator:
                 self.state.save()
                 t0 = time.time()
                 try:
-                    out = fn(script) if st == "script" else fn(script)
+                    # 两个分支其实一样（都是 fn(script)），是重构留下的多余三元
+                    out = fn(script)
                     if st == "script":
                         script = out
+                except CircuitOpen as exc:
+                    # 熔断：不吞掉。吞掉会继续跑后面的阶段，等于白烧钱。
+                    self.result.errors.append(str(exc))
+                    self.state.data["stage"] = "circuit_open"
+                    self.state.data["circuit_open"] = exc.reason
+                    self.state.save()
+                    print(f"[编排] ⚠️ {exc}")
+                    raise
                 except Exception as exc:  # noqa: BLE001
-                    self.result.errors.append("%s: %s" % (st, exc))
-                    print("[编排] %s 阶段失败：%s" % (st, exc))
+                    self.result.errors.append(f"{st}: {exc}")
+                    print(f"[编排] {st} 阶段失败：{exc}")
                     if config.STRICT_MODE if hasattr(config, "STRICT_MODE") else False:
                         raise
 
                 lk.heartbeat()
-                print("[编排] %-6s 完成 %.1fs" % (st, time.time() - t0))
+                print(f"[编排] {st:<6} 完成 {time.time() - t0:.1f}s")
 
                 if self.on_stage is not None:
                     try:
@@ -483,16 +498,16 @@ class Orchestrator:
         self.result.state = self.state.data
         self.result.todos = self._todos
         print("\n" + self.ledger.text())
-        print("总耗时 %.1f 分钟" % ((time.time() - t_all) / 60))
+        print(f"总耗时 {(time.time() - t_all) / 60:.1f} 分钟")
         return self.result
 
     def _prepare(self):
         """启动清理：残留 .tmp、坏文件隔离、超时锁。"""
         rep = state.prepare_workdir(self.chapter_dir)
         if rep["tmp_removed"]:
-            print("[编排] 清理残留临时文件 %d 个" % rep["tmp_removed"])
+            print(f'[编排] 清理残留临时文件 {rep["tmp_removed"]} 个')
         for path, reason, dest in rep["quarantined"]:
-            print("[编排] 隔离坏文件 %s（%s）" % (Path(path).name, reason))
+            print(f"[编排] 隔离坏文件 {Path(path).name}（{reason}）")
             self._todo("file_corrupt", Path(path).stem, reason,
                        {"file": str(path), "moved_to": str(dest) if dest else ""})
 
@@ -524,7 +539,7 @@ class Orchestrator:
         if should_reuse and existing.exists():
             ok, why = integrity.validate_json(existing, required=["shots"])
             if ok:
-                print("[编排] 复用已有剧本 %s" % existing.name)
+                print(f"[编排] 复用已有剧本 {existing.name}")
                 data = json.loads(existing.read_text(encoding="utf-8"))
                 self.state.set_item("script", state.ItemStatus.OK,
                                     path=str(existing))
@@ -533,7 +548,7 @@ class Orchestrator:
                                    reason="复用已有剧本")
                     prog.finish_stage(self.job_id, "script", ok=True)
                 return data
-            print("[编排] 剧本损坏（%s），重新生成" % why)
+            print(f"[编排] 剧本损坏（{why}），重新生成")
             atomic.quarantine(existing, self.chapter_dir)
 
         if prog is not None:
@@ -570,8 +585,7 @@ class Orchestrator:
             self.memory.set_plot(chapter=self.chapter,
                                  progress=data.get("summary", "")[:200])
             if data.get("summary"):
-                self.memory.add_summary("第%d章：%s" % (self.chapter,
-                                                       data["summary"][:120]))
+                self.memory.add_summary(f'第{self.chapter}章：{data["summary"][:120]}')
             self.memory.save()
         except Exception:  # noqa: BLE001
             pass
@@ -582,7 +596,7 @@ class Orchestrator:
                              cost=float(getattr(res.cost, "yuan", 0) or 0),
                              elapsed=time.time() - t0,
                              detail={"shots": n_shots, "provider": sp.name})
-            prog.log(self.job_id, "分镜脚本完成（%d 镜）" % n_shots,
+            prog.log(self.job_id, f"分镜脚本完成（{n_shots} 镜）",
                      stage="script", item="script")
             prog.finish_stage(self.job_id, "script", ok=True)
         return data
@@ -608,7 +622,7 @@ class Orchestrator:
             if len(roles) > 1:
                 continue          # 双人镜头不确定是谁，跳过
             shutil.copy2(img_path, dst)
-            print("[定妆照] 用人工图登记角色「%s」" % rname)
+            print(f"[定妆照] 用人工图登记角色「{rname}」")
             return
 
     # ---------------- 角色定妆照 ----------------
@@ -676,8 +690,7 @@ class Orchestrator:
             if not missing:
                 return
 
-            print("[定妆照] 缺少 %d 个角色的定妆照，开始生成：%s"
-                  % (len(missing), ", ".join(missing)))
+            print(f'[定妆照] 缺少 {len(missing)} 个角色的定妆照，开始生成：{", ".join(missing)}')
 
             # 临时把输出目录指到定妆照目录
             ip = self.p("image")
@@ -690,15 +703,14 @@ class Orchestrator:
                     out = chars_dir / (book._safe(rname) + ".png")
                     ip.config.update({"out_path": str(out), "shot_index": 0})
                     r = book.ensure(rname, desc)
-                    print("  %s %s"
-                          % ("✅" if r else "❌", rname))
+                    print(f'  {"✅" if r else "❌"} {rname}')
             finally:
                 ip.config.update({
                     "out_path": old_out or "",
                     "shot_index": old_shot if old_shot is not None else 0,
                 })
         except Exception as exc:  # noqa: BLE001
-            print("[定妆照] 生成失败（继续）：%s" % exc)
+            print(f"[定妆照] 生成失败（继续）：{exc}")
 
     # ---------------- 出图 ----------------
     def _stage_image(self, script):
@@ -723,15 +735,18 @@ class Orchestrator:
             # 先把所有细项登记为 pending，前端能看到全貌
             for s in all_shots:
                 prog.ensure_item(self.job_id, "image",
-                                 "shot_%03d" % int(s["index"]),
-                                 label="第%d镜 %s" % (
-                                     int(s["index"]), s.get("shot_type") or ""))
+                                 f'shot_{int(s["index"]):03d}',
+                                 label=f'第{int(s["index"])}镜 {s.get("shot_type") or ""}')
+
+        # 熔断器：连续失败或花费超限就中止，别把钱继续扔进去
+        from .circuit import CircuitBreaker
+        cb = CircuitBreaker("出图")
 
         for shot in all_shots:
             idx = int(shot["index"])
-            out = images / ("shot_%02d.png" % idx)
-            key = "image_%02d" % idx
-            item_key = "shot_%03d" % idx
+            out = images / (f"shot_{idx:02d}.png")
+            key = f"image_{idx:02d}"
+            item_key = f"shot_{idx:03d}"
 
             # 已完成且有效 → 跳过
             if self.state.is_done(key) and out.exists():
@@ -749,10 +764,9 @@ class Orchestrator:
                 atomic.atomic_copy(manual, out)
                 ok, why = integrity.validate_image(out)
                 if not ok:
-                    print("[人工] 镜 %02d 人工图无效（%s），改为自动生成"
-                          % (idx, why))
+                    print(f"[人工] 镜 {idx:02d} 人工图无效（{why}），改为自动生成")
                     self._todo("image", idx,
-                               "人工图无效：%s" % why,
+                               f"人工图无效：{why}",
                                {"manual": str(manual), "out": str(out)})
                     try:
                         out.unlink()
@@ -779,8 +793,8 @@ class Orchestrator:
             # 开始出图
             if prog is not None:
                 prog.start_item(self.job_id, "image", item_key,
-                                label="第%d镜 %s" % (idx, shot.get("shot_type") or ""))
-                prog.log(self.job_id, "出图 第%d镜 开始" % idx,
+                                label=f'第{idx}镜 {shot.get("shot_type") or ""}')
+                prog.log(self.job_id, f"出图 第{idx}镜 开始",
                          stage="image", item=item_key)
 
             seed = None
@@ -796,19 +810,51 @@ class Orchestrator:
             need_head = bool(roles) and st not in ("死物", "空镜", "特写")
 
             from .. import image_gen
-            pos, neg = image_gen.build_prompts(shot, self.memory)
+            # 提示词构建器要跟模型匹配，不能一套用到黑。
+            #
+            # build_prompts      ：SD1.5 用。带 (male:1.4)/(flat chest) 这类权重 hack，
+            #                      靠堆权重把构图掰过来；CLIP 上限 77 token，
+            #                      所以词都压得很短、还会重复（同一句里「雪」出现三次）。
+            # build_prompts_sdxl ：SDXL 用。自然语言短句、不加权重，
+            #                      因为 SDXL 的文本编码器对权重不敏感、对语序敏感。
+            #
+            # 之前 SDXL 也用 build_prompts，实测后果：
+            #   · 「雪」被加权重复 → 满屏暴雪把人物糊掉
+            #   · (flat chest)/(adam apple) 这类 SD1.5 hack 在 SDXL 上会画歪人体
+            is_sdxl = getattr(config, "IMAGE_MODEL", "sd15") == "sdxl"
+            if is_sdxl:
+                pos, neg = image_gen.build_prompts_sdxl(shot)
+            else:
+                pos, neg = image_gen.build_prompts(shot, self.memory)
 
-            # 全局画风后缀（IMAGE_STYLE_SUFFIX）
-            style = (getattr(config, "IMAGE_STYLE_SUFFIX", "") or "").strip()
-            if style and style not in pos:
-                pos = "%s，%s" % (pos.rstrip("，,。. "), style)
+            # 全局画风后缀（IMAGE_STYLE_SUFFIX / IMAGE_STYLE_SUFFIX_EN）
+            #
+            # ⚠️ 中文必须先翻译再拼。默认配置里这串是中文
+            # （「中国水墨画风格，宣纸质感，水墨笔触明显…」），直接拼的后果：
+            #   · SD1.5：靠 hanfuSong LoRA 出风格，中文只是白占 token，影响小
+            #   · SDXL ：没有对应 LoRA，中文 token 变成噪声，
+            #            实测画面直接崩成红绿撞色 / 满屏纸纹颗粒
+            #
+            # SDXL 走 build_prompts_sdxl 时它已经自带画风尾缀（STYLE_TAIL_SDXL），
+            # 所以只在用户显式配了英文画风（IMAGE_STYLE_SUFFIX_EN）时才再追加，
+            # 避免双重风格词互相打架。
+            style_en = (getattr(config, "IMAGE_STYLE_SUFFIX_EN", "") or "").strip()
+            if not style_en and not is_sdxl:
+                style_en = image_gen.translate_style(
+                    getattr(config, "IMAGE_STYLE_SUFFIX", ""))
+            if style_en and style_en not in pos:
+                pos = f'{pos.rstrip("，,。. ")}，{style_en}'
 
             # 场景色调统一（剧本里的 scenes 字段）
             try:
                 from .scene_style import build_scene_clause
                 clause = build_scene_clause(script, shot)
+                if clause:
+                    # 同样要保证是英文：中文色温/光线词对模型是噪声
+                    if any(ord(c) > 127 for c in clause):
+                        clause = image_gen.zh_to_en(clause).strip()
                 if clause and clause not in pos:
-                    pos = "%s，%s" % (pos.rstrip("，,。. "), clause)
+                    pos = f'{pos.rstrip("，,。. ")}，{clause}'
             except Exception:  # noqa: BLE001
                 pass
 
@@ -818,9 +864,9 @@ class Orchestrator:
                     pos, hook_warns = self.story_hooks.enrich_prompt(shot, pos)
                     if hook_warns:
                         for w in hook_warns:
-                            print("[剧情] 镜 %02d: %s" % (idx, w))
+                            print(f"[剧情] 镜 {idx:02d}: {w}")
                 except Exception as exc:  # noqa: BLE001
-                    print("[剧情] 状态继承失败（继续）：%s" % exc)
+                    print(f"[剧情] 状态继承失败（继续）：{exc}")
 
             # 角色参考图（定妆照）
             #
@@ -831,14 +877,62 @@ class Orchestrator:
             ref_image_path = None
 
             if roles:
-                # 收集该镜头所有角色的定妆照（最多 3 张，避免提示混乱）
+                # 收集该镜头所有角色的参考图（最多 3 张，避免提示混乱）
+                #
+                # 优先用三视图拼图：正面+侧面+背面拼成一张，
+                # 信息量是单张的三倍，但只占一个参考图名额。
+                # 实测一致度：单张 70% → 严格三视图 85%。
+                # 没有三视图的角色退回单张定妆照。
                 cand_paths = []
                 for rname in roles:
-                    p = self._char_ref_path(rname)
+                    p = None
+                    if getattr(config, "CHAR_SHEET", True):
+                        try:
+                            from .char_views import get_or_build_sheet
+                            # 三视图和定妆照放在同一个目录（chapter_dir/characters）
+                            p = get_or_build_sheet(self.chapter_dir / "characters",
+                                                   rname)
+                            if p:
+                                print(f"[三视图] {rname} 使用三视图拼图")
+                        except Exception as exc:  # noqa: BLE001
+                            print(f"[三视图] {rname} 拼图失败（退回单张）：{exc}")
+                            p = None
+                    if not p:
+                        p = self._char_ref_path(rname)
                     if p and p not in cand_paths:
                         cand_paths.append(p)
 
                 cand_paths = cand_paths[:3]
+
+                # ---- 画面延续：把上一镜成品图也作为参考 ----
+                # 定妆照锁的是「这个人长什么样」，上一镜锁的是
+                # 「这一刻他在哪、什么姿态、什么光」。
+                # 两者叠加，镜与镜之间才不会像各自独立生成的幻灯片。
+                prev_img = None
+                if getattr(config, "SHOT_CARRY_OVER", True):
+                    try:
+                        prev_img = self.story_hooks.prev_shot_image(shot)
+                        if prev_img and prev_img not in cand_paths:
+                            cand_paths.append(prev_img)
+                            print(f"[延续] 镜 {idx:02d} 带上上一镜画面")
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"[延续] 取上一镜失败（继续）：{exc}")
+                        prev_img = None
+
+                # ---- 场景锚点：把同场景第一镜也带上，锁住环境 ----
+                # 只传上一镜的话，隔了几个镜头的场景会慢慢漂移
+                # （墙变石墙、纸窗变木格窗）。锚点把环境拽回原貌。
+                anchor_img = None
+                if getattr(config, "SCENE_ANCHOR_REF", True):
+                    try:
+                        anchor_img = self.story_hooks.scene_anchor_image(shot)
+                        if (anchor_img and anchor_img not in cand_paths
+                                and anchor_img != prev_img):
+                            cand_paths.append(anchor_img)
+                            print(f"[锚点] 镜 {idx:02d} 带上场景锚点图")
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"[锚点] 取场景锚点失败（继续）：{exc}")
+                        anchor_img = None
 
                 if cand_paths:
                     ref_image_path = (cand_paths[0] if len(cand_paths) == 1
@@ -855,7 +949,7 @@ class Orchestrator:
                             ref_used = True
                             ref_image_path = cand_paths[0]
                         except Exception as exc:  # noqa: BLE001
-                            print("[编排] 参考图上传失败（继续）：%s" % exc)
+                            print(f"[编排] 参考图上传失败（继续）：{exc}")
                             ref_used = False
 
             ip.config.update({
@@ -875,7 +969,7 @@ class Orchestrator:
                                   keep_seed_on_retry=bool(roles) and not ref_used)
                 ok, why = integrity.validate_image(out)
                 if not ok:
-                    raise pbase.ProviderError("出图校验失败：%s" % why,
+                    raise pbase.ProviderError(f"出图校验失败：{why}",
                                               provider=ip.name)
                 self.state.set_item(key, state.ItemStatus.OK, path=str(out),
                                     seed=res.seed, attempts=res.attempts)
@@ -885,6 +979,9 @@ class Orchestrator:
                              usage=getattr(res, "usage", None))
                 self._spend("image", shot_idx=idx,
                             amount=float(getattr(res.cost, "yuan", 0) or 0))
+                # 成功：清零连续失败计数，并累加本阶段花费
+                cb.success()
+                cb.add_cost(float(getattr(res.cost, "yuan", 0) or 0))
 
                 # 一致性检查 + 剧情状态记录
                 if self.story_hooks is not None:
@@ -893,15 +990,15 @@ class Orchestrator:
                             shot, out,
                             state=self._infer_story_state(shot))
                         if chk.get("level") in ("WARN", "FAIL"):
-                            print("[一致] 镜 %02d: %s" % (idx, chk["level"]))
+                            print(f'[一致] 镜 {idx:02d}: {chk["level"]}')
                             for item in chk.get("consistency") or []:
                                 for n in item.get("notes") or []:
-                                    print("         %s" % n)
+                                    print(f"         {n}")
                             self._record("image", ip.name, Cost.zero(),
                                          shot=idx, status="degraded",
-                                         msg="一致性 %s" % chk["level"])
+                                         msg=f'一致性 {chk["level"]}')
                     except Exception as exc:  # noqa: BLE001
-                        print("[一致] 检查失败（继续）：%s" % exc)
+                        print(f"[一致] 检查失败（继续）：{exc}")
 
                 # 进度：完成
                 if prog is not None:
@@ -913,7 +1010,7 @@ class Orchestrator:
                         detail={"seed": res.seed, "attempts": res.attempts,
                                 "provider": ip.name,
                                 "path": str(out)})
-                    prog.log(self.job_id, "出图 第%d镜 完成" % idx,
+                    prog.log(self.job_id, f"出图 第{idx}镜 完成",
                              stage="image", item=item_key)
             except Exception as exc:  # noqa: BLE001
                 self.state.set_item(key, state.ItemStatus.FAILED,
@@ -923,6 +1020,8 @@ class Orchestrator:
                              elapsed=time.time() - t0)
                 self._todo("image", idx, str(exc)[:200],
                            {"prompt": pos, "out": str(out)})
+                # 失败：连续失败达到阈值会抛 CircuitOpen，中止整个阶段
+                cb.fail(str(exc))
                 # 失败也可能已经花钱（比如 API 返回错误但计费）
                 self._spend("image", shot_idx=idx, amount=0.0)
                 if prog is not None:
@@ -930,8 +1029,7 @@ class Orchestrator:
                         self.job_id, "image", item_key,
                         ok=False, elapsed=time.time() - t0,
                         error=str(exc)[:200])
-                    prog.log(self.job_id, "出图 第%d镜 失败：%s"
-                             % (idx, str(exc)[:60]),
+                    prog.log(self.job_id, f"出图 第{idx}镜 失败：{str(exc)[:60]}",
                              stage="image", item=item_key)
 
         if prog is not None:
@@ -946,13 +1044,13 @@ class Orchestrator:
             fix = audit_and_fix(self, script, max_rounds=1,
                                 threshold="WARN")
             if fix.get("redo"):
-                print("[一致] 自动重做了 %d 个离群镜头" % fix["redo"])
+                print(f'[一致] 自动重做了 {fix["redo"]} 个离群镜头')
                 # 重做后再审一次，更新报告
                 self._run_consistency_audit(script)
         except Exception as exc:  # noqa: BLE001
-            print("[一致] 自动修复失败（继续）：%s" % exc)
+            print(f"[一致] 自动修复失败（继续）：{exc}")
 
-        print("[编排] 出图 %d 个镜头" % total)
+        print(f"[编排] 出图 {total} 个镜头")
 
     # ---------------- 一致性汇总审核 ----------------
     def _run_consistency_audit(self, script):
@@ -968,9 +1066,9 @@ class Orchestrator:
             shots = []
             for s in (script.get("shots") or []):
                 idx = int(s["index"])
-                p = img_dir / ("shot_%02d.png" % idx)
+                p = img_dir / (f"shot_{idx:02d}.png")
                 if p.exists():
-                    shots.append({"id": "shot_%02d" % idx, "path": str(p)})
+                    shots.append({"id": f"shot_{idx:02d}", "path": str(p)})
 
             if len(shots) < 2:
                 print("[一致] 镜头不足 2 个，跳过整集审核")
@@ -985,23 +1083,77 @@ class Orchestrator:
                 json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
 
             st = report.stats()
-            print("[一致] 整集审核完成：OK=%d WARN=%d FAIL=%d → %s"
-                  % (st.get("OK", 0), st.get("WARN", 0),
-                     st.get("FAIL", 0), rp.name))
+            print(f'[一致] 整集审核完成：OK={st.get("OK", 0)} WARN={st.get("WARN", 0)} FAIL={st.get("FAIL", 0)} → {rp.name}')
 
             # 记到日志
             if self.on_stage is not None:
                 try:
                     self._record("image", "consistency", Cost.zero(),
                                  status="degraded" if st.get("FAIL") else "ok",
-                                 msg="OK=%d WARN=%d FAIL=%d"
-                                     % (st.get("OK", 0), st.get("WARN", 0),
-                                        st.get("FAIL", 0)))
+                                 msg=f'OK={st.get("OK", 0)} WARN={st.get("WARN", 0)} FAIL={st.get("FAIL", 0)}')
                 except Exception:  # noqa: BLE001
                     pass
+
+            # 再跑一次「批内聚类」离群检测：
+            # 像素指纹比的是整体明暗结构，换个相似构图的人也能过；
+            # 聚类比的是「这一镜和大家像不像」，能发现人物整体不对劲。
+            # 两者互补，缺一个都会漏。
+            self._run_cluster_audit(script)
             return report
         except Exception as exc:  # noqa: BLE001
-            print("[一致] 整集审核失败（继续）：%s" % exc)
+            print(f"[一致] 整集审核失败（继续）：{exc}")
+            return None
+
+    def _run_cluster_audit(self, script):
+        """按角色把同一角色的镜头聚成一批，找平均相似度明显偏低的那几镜。
+
+        为什么不和定妆照比：
+            实测 CLIP 同一人 0.92 / 不同人 0.79，差距只有 0.13，
+            而生成图对两个人的相似度几乎一样——拿基准比，阈值定在哪都是错的。
+            批内比是相对判断，不需要知道「标准的那个长什么样」。
+
+        结果写进 cluster_audit.json，不阻断流程。
+        """
+        if not getattr(config, "CLUSTER_AUDIT", True):
+            return None
+
+        try:
+            from .cluster_audit import ClusterAuditor
+
+            img_dir = self.chapter_dir / "images"
+            au = ClusterAuditor(self.chapter_dir)
+
+            for s in (script.get("shots") or []):
+                idx = int(s.get("index") or 0)
+                p = img_dir / (f"shot_{idx:02d}.png")
+                if not p.exists():
+                    continue
+                chars = s.get("characters") or []
+                if isinstance(chars, str):
+                    chars = [c.strip() for c in chars.split(",") if c.strip()]
+                for name in chars:
+                    au.add(name, p, shot=idx)
+
+            if not au.groups:
+                return None
+
+            report = au.audit(
+                sigma=getattr(config, "CLUSTER_AUDIT_SIGMA", 2.5),
+                min_group=getattr(config, "CLUSTER_AUDIT_MIN_GROUP", 3),
+                absolute_floor=getattr(config, "CLUSTER_AUDIT_FLOOR", 0.75))
+            rp = au.write_report(report, name="cluster_audit.json")
+
+            total = report.get("total_outliers", 0)
+            if total:
+                print(f"[聚类] 疑似离群 {total} 镜 → {rp.name}")
+                for name, res in (report.get("characters") or {}).items():
+                    for o in res.get("outliers") or []:
+                        print(f'        {name} {o["label"]}（平均相似度 {o["avg_sim"]:.3f}）')
+            else:
+                print(f"[聚类] 无明显离群 → {rp.name}")
+            return report
+        except Exception as exc:  # noqa: BLE001
+            print(f"[聚类] 离群检测失败（继续）：{exc}")
             return None
 
     # ---------------- 视频 ----------------
@@ -1021,25 +1173,29 @@ class Orchestrator:
         if pv0 is not None:
             n_v = sum(1 for s in (script.get("shots") or [])
                       if (self.chapter_dir / "images"
-                          / ("shot_%02d.png" % int(s["index"]))).exists())
+                          / (f'shot_{int(s["index"]):02d}.png')).exists())
             pv0.start_stage(self.job_id, "video", total=n_v, label="视频")
-            pv0.log(self.job_id, "阶段 video 开始（共 %d 项）" % n_v)
+            pv0.log(self.job_id, f"阶段 video 开始（共 {n_v} 项）")
+
+        # 熔断器：视频比出图贵得多（¥4/条），连续失败必须立刻停
+        from .circuit import CircuitBreaker as _CB2
+        cbv = _CB2("视频")
 
         for shot in script.get("shots") or []:
             idx = int(shot["index"])
-            img = self.chapter_dir / "images" / ("shot_%02d.png" % idx)
+            img = self.chapter_dir / "images" / (f"shot_{idx:02d}.png")
             if not img.exists():
                 continue
 
-            key = "video_%02d" % idx
-            out = videos / ("shot_%02d.mp4" % idx)
+            key = f"video_{idx:02d}"
+            out = videos / (f"shot_{idx:02d}.mp4")
 
             if self.state.status_of(key) in state.ItemStatus.DONE and out.exists():
                 ok, _ = integrity.validate_video(out)
                 if ok:
                     if pv0 is not None:
                         pv0.skip_item(self.job_id, "video",
-                                      "shot_%03d" % idx, reason="已完成")
+                                      f"shot_{idx:03d}", reason="已完成")
                     continue
 
             manual = self._find_manual("videos_ok", idx, (".mp4", ".mov"))
@@ -1049,17 +1205,17 @@ class Orchestrator:
                                     note="人工视频")
                 if pv0 is not None:
                     pv0.skip_item(self.job_id, "video",
-                                  "shot_%03d" % idx, reason="人工视频")
+                                  f"shot_{idx:03d}", reason="人工视频")
                 continue
 
             vp.config.update({"out_path": out, "shot_index": idx})
             dur = float(shot.get("_duration") or 3.0)
-            v_item = "shot_%03d" % idx
+            v_item = f"shot_{idx:03d}"
             pv = self._prog()
             if pv is not None:
                 pv.start_item(self.job_id, "video", v_item,
-                              label="第%d镜视频" % idx)
-                pv.log(self.job_id, "视频 第%d镜 开始" % idx,
+                              label=f"第{idx}镜视频")
+                pv.log(self.job_id, f"视频 第{idx}镜 开始",
                        stage="video", item=v_item)
             t0 = time.time()
             try:
@@ -1068,7 +1224,7 @@ class Orchestrator:
                 if vr.path and Path(vr.path).exists():
                     ok, why = integrity.validate_video(out)
                     if not ok:
-                        raise pbase.ProviderError("视频校验失败：%s" % why,
+                        raise pbase.ProviderError(f"视频校验失败：{why}",
                                                   provider=vp.name)
 
                     # 一致性校验：视频有没有崩（默认开，AUTO_CHECK_VIDEO=0 关）
@@ -1078,19 +1234,15 @@ class Orchestrator:
                             from .video_check import check_video
                             vchk = check_video(out, img)
                             if not vchk.get("ok"):
-                                print("[视频校验] 镜 %02d 可疑：%s"
-                                      % (idx, vchk.get("reason", "")))
+                                print(f'[视频校验] 镜 {idx:02d} 可疑：{vchk.get("reason", "")}')
                                 self._todo("video", idx,
-                                           "视频可能崩坏：%s"
-                                           % vchk.get("reason", ""),
+                                           f'视频可能崩坏：{vchk.get("reason", "")}',
                                            {"video": str(out),
                                             "check": vchk})
                             elif vchk.get("warn"):
-                                print("[视频校验] 镜 %02d 轻微漂移：%s"
-                                      % (idx, vchk.get("reason", "")))
+                                print(f'[视频校验] 镜 {idx:02d} 轻微漂移：{vchk.get("reason", "")}')
                     except Exception as exc:  # noqa: BLE001
-                        print("[视频校验] 镜 %02d 检查失败（继续）：%s"
-                              % (idx, exc))
+                        print(f"[视频校验] 镜 {idx:02d} 检查失败（继续）：{exc}")
                         vchk = None
 
                     self.state.set_item(key, state.ItemStatus.OK, path=str(out))
@@ -1101,6 +1253,8 @@ class Orchestrator:
                                  usage=getattr(vr, "usage", None))
                     self._spend("video", shot_idx=idx,
                                 amount=float(getattr(vr.cost, "yuan", 0) or 0))
+                    cbv.success()
+                    cbv.add_cost(float(getattr(vr.cost, "yuan", 0) or 0))
                     if pv is not None:
                         pv.finish_item(
                             self.job_id, "video", v_item, ok=True,
@@ -1109,7 +1263,7 @@ class Orchestrator:
                             detail={"provider": vp.name,
                                     "duration": getattr(vr, "duration", 0),
                                     "path": str(out)})
-                        pv.log(self.job_id, "视频 第%d镜 完成" % idx,
+                        pv.log(self.job_id, f"视频 第{idx}镜 完成",
                                stage="video", item=v_item)
                 else:
                     # 降级：不生成视频，由初剪用静态图
@@ -1124,7 +1278,7 @@ class Orchestrator:
                                        elapsed=time.time() - t0,
                                        detail={"degraded": True,
                                                "reason": "用静态图"})
-                        pv.log(self.job_id, "视频 第%d镜 降级为静态图" % idx,
+                        pv.log(self.job_id, f"视频 第{idx}镜 降级为静态图",
                                stage="video", item=v_item)
                     self._todo("video", idx, "视频未生成，已降级为静态图",
                                {"image": str(img)})
@@ -1136,18 +1290,18 @@ class Orchestrator:
                              elapsed=time.time() - t0)
                 self._todo("video", idx, str(exc)[:200],
                            {"image": str(img), "prompt": shot.get("image_prompt_en")})
+                cbv.fail(str(exc))
                 if pv is not None:
                     pv.finish_item(self.job_id, "video", v_item, ok=False,
                                    elapsed=time.time() - t0,
                                    error=str(exc)[:200])
-                    pv.log(self.job_id, "视频 第%d镜 失败：%s"
-                           % (idx, str(exc)[:60]),
+                    pv.log(self.job_id, f"视频 第{idx}镜 失败：{str(exc)[:60]}",
                            stage="video", item=v_item)
 
         if pv0 is not None:
             pv0.finish_stage(self.job_id, "video", ok=True)
         if degraded:
-            print("[编排] 视频降级 %d 个（用静态图）" % degraded)
+            print(f"[编排] 视频降级 {degraded} 个（用静态图）")
 
     # ---------------- 配音 ----------------
     def _stage_audio(self, script):
@@ -1179,12 +1333,14 @@ class Orchestrator:
 
             line_files, line_durs = [], []
             for k, (role, text, emo) in enumerate(lines, 1):
-                out = audio_dir / ("s%02d_%02d.mp3" % (idx, k))
-                key = "audio_%02d_%02d" % (idx, k)
-                a_item = "s%02d_%02d" % (idx, k)
+                out = audio_dir / (f"s{idx:02d}_{k:02d}.mp3")
+                key = f"audio_{idx:02d}_{k:02d}"
+                a_item = f"s{idx:02d}_{k:02d}"
 
                 if out.exists():
-                    ok, _ = integrity.validate_audio(out)
+                    # check_silence=True：静音文件不算「已完成」，
+                    # 否则一次误覆盖（比如空跑）之后永远不会重新生成
+                    ok, _ = integrity.validate_audio(out, check_silence=True)
                     if ok:
                         line_files.append(out)
                         line_durs.append(tts_mod.probe_duration(out))
@@ -1202,8 +1358,7 @@ class Orchestrator:
                     atomic.atomic_copy(manual_audio, out)
                     ok, why = integrity.validate_audio(out)
                     if ok:
-                        print("[人工] 镜 %02d 第 %d 句用人工配音：%s"
-                              % (idx, k, manual_audio.name))
+                        print(f"[人工] 镜 {idx:02d} 第 {k} 句用人工配音：{manual_audio.name}")
                         line_files.append(out)
                         line_durs.append(tts_mod.probe_duration(out))
                         self.state.set_item(key, state.ItemStatus.OK,
@@ -1216,10 +1371,9 @@ class Orchestrator:
                                          reason="人工音频")
                         continue
                     else:
-                        print("[人工] 镜 %02d 第 %d 句人工配音无效（%s），"
-                              "改为自动生成" % (idx, k, why))
+                        print(f"[人工] 镜 {idx:02d} 第 {k} 句人工配音无效（{why}），改为自动生成")
                         self._todo("audio", idx,
-                                   "人工配音无效：%s" % why,
+                                   f"人工配音无效：{why}",
                                    {"manual": str(manual_audio)})
                         try:
                             out.unlink()
@@ -1228,8 +1382,8 @@ class Orchestrator:
 
                 if pa is not None:
                     pa.start_item(self.job_id, "audio", a_item,
-                                  label="第%d镜 第%d句" % (idx, k))
-                    pa.log(self.job_id, "配音 第%d镜 第%d句 开始" % (idx, k),
+                                  label=f"第{idx}镜 第{k}句")
+                    pa.log(self.job_id, f"配音 第{idx}镜 第{k}句 开始",
                            stage="audio", item=a_item)
 
                 if role and role != "旁白":
@@ -1263,7 +1417,7 @@ class Orchestrator:
                             detail={"voice": voice, "duration": round(d, 2),
                                     "text": text[:40]})
                         pa.log(self.job_id,
-                               "配音 第%d镜 第%d句 完成 %.1fs" % (idx, k, d),
+                               f"配音 第{idx}镜 第{k}句 完成 {d:.1f}s",
                                stage="audio", item=a_item)
                 except Exception as exc:  # noqa: BLE001
                     self.state.set_item(key, state.ItemStatus.FAILED,
@@ -1277,13 +1431,13 @@ class Orchestrator:
                         pa.finish_item(self.job_id, "audio", a_item, ok=False,
                                        elapsed=time.time() - t0,
                                        error=str(exc)[:200])
-                        pa.log(self.job_id, "配音 第%d镜 第%d句 失败" % (idx, k),
+                        pa.log(self.job_id, f"配音 第{idx}镜 第{k}句 失败",
                                stage="audio", item=a_item)
 
             if not line_files:
                 continue
 
-            shot_audio = audio_dir / ("shot_%02d.mp3" % idx)
+            shot_audio = audio_dir / (f"shot_{idx:02d}.mp3")
             if any_new or not shot_audio.exists():
                 tts_mod.concat_audio(line_files, shot_audio)
             total = sum(line_durs)
@@ -1308,7 +1462,7 @@ class Orchestrator:
             full = tts_mod.concat_audio(all_files, audio_dir / "full.mp3")
 
         # 字幕：已有且没新配音就复用
-        srt = self.chapter_dir / ("chapter_%03d.srt" % self.chapter)
+        srt = self.chapter_dir / (f"chapter_{self.chapter:03d}.srt")
         if any_new or not srt.exists():
             entries, cur = [], 0.0
             for shot in script.get("shots") or []:
@@ -1334,12 +1488,10 @@ class Orchestrator:
         if _normalize(old_text) != _normalize(new_text):
             atomic.atomic_write_text(script_path, new_text)
 
-        print("[编排] 配音 %.1fs，%d 条字幕%s" % (
-            cursor, n_subs if n_subs >= 0 else 0,
-            "" if any_new else "（全部复用）"))
+        print(f'[编排] 配音 {cursor:.1f}s，{n_subs if n_subs >= 0 else 0} 条字幕{"" if any_new else "（全部复用）"}')
         if pa is not None:
             pa.finish_stage(self.job_id, "audio", ok=True)
-            pa.log(self.job_id, "配音完成，总长 %.1f 秒" % cursor,
+            pa.log(self.job_id, f"配音完成，总长 {cursor:.1f} 秒",
                    stage="audio")
         return {"audio": full, "srt": srt}
 
@@ -1375,13 +1527,13 @@ class Orchestrator:
                 pb.finish_item(self.job_id, "bgm", "bgm", ok=False,
                                elapsed=time.time() - t0,
                                error=str(exc)[:200])
-                pb.log(self.job_id, "背景音乐失败：%s" % str(exc)[:60],
+                pb.log(self.job_id, f"背景音乐失败：{str(exc)[:60]}",
                        stage="bgm", item="bgm")
                 pb.finish_stage(self.job_id, "bgm", ok=False,
                                 error=str(exc)[:200])
             self._record("bgm", bp.name, Cost.zero(), status="degraded",
                          msg=str(exc)[:120], elapsed=time.time() - t0)
-            print("[编排] BGM 失败，跳过：%s" % exc)
+            print(f"[编排] BGM 失败，跳过：{exc}")
             return {"bgm": None}
 
     # ---------------- 初剪 ----------------
@@ -1394,12 +1546,12 @@ class Orchestrator:
             pe.log(self.job_id, '开始剪辑合成', stage='edit', item='edit')
         ep = self.p("edit")
         audio = self.chapter_dir / "audio" / "full.mp3"
-        srt = self.chapter_dir / ("chapter_%03d.srt" % self.chapter)
+        srt = self.chapter_dir / (f"chapter_{self.chapter:03d}.srt")
         bgm = self.chapter_dir / "audio" / "bgm_track.mp3"
         if not bgm.exists():
             bgm = None
 
-        out = self.chapter_dir / ("chapter_%03d.mp4" % self.chapter)
+        out = self.chapter_dir / (f"chapter_{self.chapter:03d}.mp4")
 
         # 复用：成片比所有输入都新，且校验通过 → 不重渲染
         if self.resume and out.exists():
@@ -1438,7 +1590,7 @@ class Orchestrator:
                 self.result.pack = res.pack_dir
                 self.result.video = None
                 self.result.needs_manual = True
-                print("[编排] 素材包已导出：%s" % res.pack_dir)
+                print(f"[编排] 素材包已导出：{res.pack_dir}")
                 print("[编排] 剪好后把成片放到 manual/final.mp4，再跑一次即可")
                 return {"video": None, "pack": res.pack_dir}
 
@@ -1471,8 +1623,7 @@ class Orchestrator:
         self.result.video = out
         self.result.pack = res.pack_dir
         self.state.set_item("edit", state.ItemStatus.OK, path=str(out))
-        print("[编排] 成片 %s %.1fMB" % (
-            out.name, out.stat().st_size / 1024 / 1024 if out.exists() else 0))
+        print(f"[编排] 成片 {out.name} {out.stat().st_size / 1024 / 1024 if out.exists() else 0:.1f}MB")
 
         # 完成追踪
         if pe is not None:
@@ -1483,7 +1634,7 @@ class Orchestrator:
                                    "size_mb": round(out.stat().st_size / 1024 / 1024, 2)
                                    if out.exists() else 0,
                                    "provider": ep.name})
-            pe.log(self.job_id, "成片完成 %s" % out.name,
+            pe.log(self.job_id, f"成片完成 {out.name}",
                    stage="edit", item="edit")
             pe.finish_stage(self.job_id, "edit", ok=True)
 
@@ -1516,9 +1667,7 @@ class Orchestrator:
         out_dir = self.chapter_dir / "3d" / out_name
         out_dir.mkdir(parents=True, exist_ok=True)
 
-        print("[3D] 场景=%s 引擎=%s 分辨率=%dx%d 时长=%.1fs"
-              % (scene.name, spec.engine, spec.width, spec.height,
-                 camera.duration_sec))
+        print(f"[3D] 场景={scene.name} 引擎={spec.engine} 分辨率={spec.width}x{spec.height} 时长={camera.duration_sec:.1f}s")
 
         t0 = time.time()
         try:
@@ -1527,12 +1676,11 @@ class Orchestrator:
             raise
         except Exception as exc:  # noqa: BLE001
             raise pbase.ProviderError(
-                "3D 渲染失败：%r" % exc, provider=getattr(pv, "name", "?"))
+                f"3D 渲染失败：{exc!r}", provider=getattr(pv, "name", "?"))
 
         elapsed = time.time() - t0
         frames = res.data.get("frames", 0) if res.data else 0
-        print("[3D] 完成 %d 帧 %.1f 秒 → %s"
-              % (frames, elapsed, res.frames_dir or res.video))
+        print(f"[3D] 完成 {frames} 帧 {elapsed:.1f} 秒 → {res.frames_dir or res.video}")
 
         self._record("scene3d", getattr(pv, "name", "?"),
                      res.cost or Cost.zero(), elapsed=elapsed)
@@ -1558,8 +1706,7 @@ class Orchestrator:
 
         segs = len(script.segments)
         est = script.total_duration_estimate()
-        print("[电台] 《%s》%d 段，预估 %.1f 秒"
-              % (script.title or "未命名", segs, est))
+        print(f'[电台] 《{script.title or "未命名"}》{segs} 段，预估 {est:.1f} 秒')
 
         t0 = time.time()
         try:
@@ -1568,15 +1715,15 @@ class Orchestrator:
             raise
         except Exception as exc:  # noqa: BLE001
             raise pbase.ProviderError(
-                "电台渲染失败：%r" % exc, provider=getattr(pr, "name", "?"))
+                f"电台渲染失败：{exc!r}", provider=getattr(pr, "name", "?"))
 
         elapsed = time.time() - t0
         if res.audio:
-            print("[电台] 完成 %.1f 秒 → %s" % (res.duration, res.audio))
+            print(f"[电台] 完成 {res.duration:.1f} 秒 → {res.audio}")
             self.state.set_item("radio", state.ItemStatus.OK,
                                 path=str(res.audio))
         else:
-            print("[电台] 已导出清单（人工处理）→ %s" % out_dir)
+            print(f"[电台] 已导出清单（人工处理）→ {out_dir}")
             self.state.set_item("radio", state.ItemStatus.DEGRADED,
                                 path=str(out_dir), note="等待人工处理")
 
@@ -1593,8 +1740,7 @@ class Orchestrator:
             from ..plugins import registry
             cls = registry.get_class(kind, self._providers[kind])
             if cls is None:
-                raise RuntimeError("%s/%s 不存在"
-                                   % (kind, self._providers[kind]))
+                raise RuntimeError(f"{kind}/{self._providers[kind]} 不存在")
             return cls()
         from ..plugins import registry
         registry.load_all()
@@ -1619,9 +1765,7 @@ class Orchestrator:
         try:
             lg.log({"stage": "summary", "status": "ok",
                     "cost_si": self.ledger.known_si,
-                    "detail": "已知 %s 元，未知 %d 次" % (
-                        fmt_yuan(self.ledger.known_si),
-                        self.ledger.unknown_count)})
+                    "detail": f"已知 {fmt_yuan(self.ledger.known_si)} 元，未知 {self.ledger.unknown_count} 次"})
         except Exception:  # noqa: BLE001
             pass
 
@@ -1630,7 +1774,7 @@ class Orchestrator:
         try:
             rep = lg.emit(out)
         except Exception as exc:  # noqa: BLE001
-            print("[编排] 报表失败：%s" % exc)
+            print(f"[编排] 报表失败：{exc}")
 
         # 成本明细另存 json（给程序读）
         atomic.atomic_write_text(
@@ -1661,8 +1805,8 @@ class Orchestrator:
         if not d.exists():
             return None
         for ext in exts:
-            for cand in (d / ("shot_%02d%s" % (idx, ext)),
-                         d / ("%02d%s" % (idx, ext))):
+            for cand in (d / (f"shot_{idx:02d}{ext}"),
+                         d / (f"{idx:02d}{ext}")):
                 if cand.exists():
                     return cand
         return None
@@ -1680,8 +1824,8 @@ class Orchestrator:
             return None
 
         stems = [
-            "s%02d_%02d" % (shot_idx, line_no),
-            "shot_%02d_%02d" % (shot_idx, line_no),
+            f"s{shot_idx:02d}_{line_no:02d}",
+            f"shot_{shot_idx:02d}_{line_no:02d}",
         ]
         exts = (".mp3", ".wav", ".m4a", ".aac")
 
@@ -1719,11 +1863,11 @@ class Orchestrator:
             if not items:
                 continue
             try:
-                self._write_todo_xlsx(d / ("%s.xlsx" % kind), items)
+                self._write_todo_xlsx(d / (f"{kind}.xlsx"), items)
             except Exception:  # noqa: BLE001
                 pass
 
-        print("[编排] 待人工处理 %d 项 → %s" % (len(self._todos), d))
+        print(f"[编排] 待人工处理 {len(self._todos)} 项 → {d}")
 
     @staticmethod
     def _write_todo_xlsx(path, items):
@@ -1771,9 +1915,9 @@ def _normalize(text):
 def _suggest(item):
     kind = item.get("kind")
     if kind == "image":
-        return "把新图改名为 shot_%02d.png 放进 manual/images/" % (item.get("shot") or 0)
+        return f'把新图改名为 shot_{item.get("shot") or 0:02d}.png 放进 manual/images/'
     if kind == "video":
-        return "把视频命名为 shot_%02d.mp4 放进 manual/videos_ok/" % (item.get("shot") or 0)
+        return f'把视频命名为 shot_{item.get("shot") or 0:02d}.mp4 放进 manual/videos_ok/'
     if kind == "audio":
         return "把录音放进 manual/audio/"
     if kind == "memory_corrupt":

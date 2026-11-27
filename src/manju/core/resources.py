@@ -39,7 +39,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List
 
 
 # ---------------------------------------------------------------- 配置
@@ -176,7 +176,7 @@ def _remove(path, use_trash=True, op="resource.cleanup", user=""):
             if getattr(config, "TRASH_ENABLED", True):
                 tid = trash.move([p], op=op, user=user)
                 if tid:
-                    return True, "已移入回收站（%s）" % tid
+                    return True, f"已移入回收站（{tid}）"
         except Exception:  # noqa: BLE001
             pass
 
@@ -224,7 +224,7 @@ class ResourceManager:
                 if p.is_file() and _age_days(p) > self.policy.log_keep_days:
                     rep.entries.append(ScanEntry(
                         kind="log", path=str(p), size=_size(p),
-                        reason="%.0f 天前的日志" % _age_days(p),
+                        reason=f"{_age_days(p):.0f} 天前的日志",
                         safe="normal"))
 
         # 3. 抽帧目录
@@ -233,7 +233,7 @@ class ResourceManager:
                 if p.is_dir() and _age_days(p) > self.policy.frames_keep_days:
                     rep.entries.append(ScanEntry(
                         kind="frames", path=str(p), size=_size(p),
-                        reason="%.0f 天前的抽帧目录" % _age_days(p),
+                        reason=f"{_age_days(p):.0f} 天前的抽帧目录",
                         safe="normal"))
 
         # 4. 剧本版本（每个项目每集保留最新 N 个）
@@ -248,7 +248,7 @@ class ResourceManager:
                 meta = p.with_suffix(p.suffix + ".meta.json")
                 rep.entries.append(ScanEntry(
                     kind="script_version", path=str(p), size=_size(p),
-                    reason="超出保留数（最新 %d 个）" % keep,
+                    reason=f"超出保留数（最新 {keep} 个）",
                     safe="normal"))
                 if meta.exists():
                     rep.entries.append(ScanEntry(
@@ -276,7 +276,7 @@ class ResourceManager:
                     continue
                 rep.entries.append(ScanEntry(
                     kind="shot_variant", path=str(p), size=_size(p),
-                    reason="超出保留数（最新 %d 个）" % keep,
+                    reason=f"超出保留数（最新 {keep} 个）",
                     safe="aggressive"))
                 meta = p.with_suffix(p.suffix + ".meta.json")
                 # 实际元数据文件名是 <stem>.meta.json
@@ -298,7 +298,7 @@ class ResourceManager:
             for p in snaps[keep:]:
                 rep.entries.append(ScanEntry(
                     kind="snapshot", path=str(p), size=_size(p),
-                    reason="超出保留数（最新 %d 个）" % keep,
+                    reason=f"超出保留数（最新 {keep} 个）",
                     safe="aggressive"))
 
         # 7. 实验目录（只统计，不自动删）
@@ -310,7 +310,7 @@ class ResourceManager:
                 if age > self.policy.experiments_archive_days:
                     rep.entries.append(ScanEntry(
                         kind="experiment", path=str(p), size=_size(p),
-                        reason="%.0f 天未访问的实验目录" % age,
+                        reason=f"{age:.0f} 天未访问的实验目录",
                         safe="aggressive"))
 
         # 7b. 空实验目录（安全清理）
@@ -339,7 +339,7 @@ class ResourceManager:
                     if age > self.policy.stale_project_days:
                         rep.entries.append(ScanEntry(
                             kind="stale_project", path=str(p), size=_size(p),
-                            reason="测试项目，%.0f 天未动" % age,
+                            reason=f"测试项目，{age:.0f} 天未动",
                             safe="normal"))
 
         # 7d. 超大项目（只提示，不删）
@@ -351,7 +351,7 @@ class ResourceManager:
                 if mb > 300:
                     rep.entries.append(ScanEntry(
                         kind="large_project", path=str(p), size=int(mb * 1024 * 1024),
-                        reason="项目过大 %.0f MB，建议归档" % mb,
+                        reason=f"项目过大 {mb:.0f} MB，建议归档",
                         safe="aggressive"))
 
         # 8. 目录统计（不删，只展示）
@@ -447,8 +447,7 @@ class ResourceManager:
             alerts.append({
                 "kind": "disk_total",
                 "level": "warn",
-                "msg": "项目总占用 %.0f MB 超过配额 %.0f MB"
-                       % (total_mb, self.policy.quota_total_mb),
+                "msg": f"项目总占用 {total_mb:.0f} MB 超过配额 {self.policy.quota_total_mb:.0f} MB",
                 "value": round(total_mb, 1),
                 "limit": self.policy.quota_total_mb,
             })
@@ -464,8 +463,7 @@ class ResourceManager:
                     alerts.append({
                         "kind": "disk_project",
                         "level": "warn",
-                        "msg": "项目 %s 占用 %.0f MB 超过配额 %.0f MB"
-                               % (p.name, mb, self.policy.quota_project_mb),
+                        "msg": f"项目 {p.name} 占用 {mb:.0f} MB 超过配额 {self.policy.quota_project_mb:.0f} MB",
                         "value": round(mb, 1),
                         "limit": self.policy.quota_project_mb,
                         "project": p.name,
@@ -479,7 +477,7 @@ class ResourceManager:
                 alerts.append({
                     "kind": "disk_free",
                     "level": "error" if free_gb < 5 else "warn",
-                    "msg": "磁盘剩余 %.1f GB，建议清理" % free_gb,
+                    "msg": f"磁盘剩余 {free_gb:.1f} GB，建议清理",
                     "value": round(free_gb, 1),
                     "limit": 10,
                 })

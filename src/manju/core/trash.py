@@ -50,7 +50,6 @@ import shutil
 import time
 import uuid
 from pathlib import Path
-from typing import Dict, List, Optional
 
 
 def _size(p):
@@ -100,7 +99,7 @@ class TrashManager:
         # 生成 id
         stamp = time.strftime("%Y%m%d_%H%M%S")
         rand = uuid.uuid4().hex[:6]
-        tid = "%s_%s" % (stamp, rand)
+        tid = f"{stamp}_{rand}"
         target_dir = self.trash_dir / tid
         target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -116,7 +115,7 @@ class TrashManager:
             dest = target_dir / name
             k = 1
             while dest.exists():
-                dest = target_dir / ("%s_%d%s" % (src.stem, k, src.suffix))
+                dest = target_dir / (f"{src.stem}_{k}{src.suffix}")
                 k += 1
 
             try:
@@ -130,7 +129,7 @@ class TrashManager:
                 })
                 total += sz
             except Exception as exc:  # noqa: BLE001
-                print("[回收站] 移动失败 %s: %r" % (src, exc))
+                print(f"[回收站] 移动失败 {src}: {exc!r}")
 
         if not items:
             # 什么都没移进去，删掉空目录
@@ -165,12 +164,12 @@ class TrashManager:
         d = self.trash_dir / tid
         mf = d / "manifest.json"
         if not mf.exists():
-            return False, "回收站条目不存在：%s" % tid
+            return False, f"回收站条目不存在：{tid}"
 
         try:
             manifest = json.loads(mf.read_text(encoding="utf-8"))
         except Exception as exc:  # noqa: BLE001
-            return False, "manifest 解析失败：%r" % exc
+            return False, f"manifest 解析失败：{exc!r}"
 
         restored = []
         skipped = []
@@ -187,8 +186,7 @@ class TrashManager:
                 stem = dest.stem
                 suffix = dest.suffix
                 dest = dest.with_name(
-                    "%s_restored_%s%s"
-                    % (stem, time.strftime("%H%M%S"), suffix))
+                    f'{stem}_restored_{time.strftime("%H%M%S")}{suffix}')
 
             try:
                 dest.parent.mkdir(parents=True, exist_ok=True)

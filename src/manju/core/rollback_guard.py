@@ -22,9 +22,8 @@
 import hashlib
 import json
 import shutil
-import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 
 def _sha1_file(path):
@@ -111,12 +110,12 @@ def check_script_rollback(file_versions, version_id, policy="block"):
     # 1. 版本存在
     v = file_versions.get(version_id)
     if not v:
-        r.block("version_missing", "版本不存在：%s" % version_id)
+        r.block("version_missing", f"版本不存在：{version_id}")
         return r
 
     src = file_versions.history_dir / v["file"]
     if not src.exists():
-        r.block("file_missing", "版本文件丢失：%s" % v["file"])
+        r.block("file_missing", f'版本文件丢失：{v["file"]}')
         return r
 
     # 2. 目标文件完整性（JSON 可解析）
@@ -133,10 +132,10 @@ def check_script_rollback(file_versions, version_id, policy="block"):
         r.info["target_shots"] = len(shots)
         r.info["target_title"] = data.get("title") or ""
     except json.JSONDecodeError as exc:
-        r.block("invalid_json", "版本 JSON 解析失败：%s" % exc)
+        r.block("invalid_json", f"版本 JSON 解析失败：{exc}")
         return r
     except Exception as exc:  # noqa: BLE001
-        r.block("read_failed", "读取版本失败：%r" % exc)
+        r.block("read_failed", f"读取版本失败：{exc!r}")
         return r
 
     # 3. 任务运行中（按策略处理）
@@ -148,27 +147,25 @@ def check_script_rollback(file_versions, version_id, policy="block"):
 
         if policy == "block":
             r.block("job_running",
-                    "%s，请先等待完成或取消后再回滚" % _running_desc(),
+                    f"{_running_desc()}，请先等待完成或取消后再回滚",
                     count=len(running), jobs=running[:5],
                     hint="可用策略：wait（排队等待）/ cancel（先取消）/ force（强制）")
             return r
         elif policy == "wait":
             r.warn("will_wait",
-                   "%s，回滚会排队，等任务完成后自动执行" % _running_desc(),
+                   f"{_running_desc()}，回滚会排队，等任务完成后自动执行",
                    count=len(running))
         elif policy == "cancel":
             r.warn("will_cancel",
-                   "%s，回滚前会先取消这些任务" % _running_desc(),
+                   f"{_running_desc()}，回滚前会先取消这些任务",
                    count=len(running))
         elif policy == "force":
             r.warn("forcing",
-                   "%s，但已选择强制回滚（任务可能读到不一致的数据）"
-                   % _running_desc(), count=len(running))
+                   f"{_running_desc()}，但已选择强制回滚（任务可能读到不一致的数据）", count=len(running))
         else:
             # 未知策略按 block 处理
             r.block("job_running",
-                    "%s，未知策略 %r，已按阻断处理"
-                    % (_running_desc(), policy), count=len(running))
+                    f"{_running_desc()}，未知策略 {policy!r}，已按阻断处理", count=len(running))
             return r
 
     # 4. 内容一致性（与当前文件比）
@@ -199,7 +196,7 @@ def check_script_rollback(file_versions, version_id, policy="block"):
 
             if diffs > 0:
                 r.warn("content_differs",
-                       "回滚会改变 %d 个镜头的内容" % diffs,
+                       f"回滚会改变 {diffs} 个镜头的内容",
                        count=diffs)
         except Exception:  # noqa: BLE001
             r.warn("current_unreadable", "当前剧本无法读取，回滚会覆盖它")
@@ -210,7 +207,7 @@ def check_script_rollback(file_versions, version_id, policy="block"):
     need = cur_size * 2 / 1024 / 1024
     if free < need * 2:
         r.warn("low_disk",
-               "剩余空间 %.0f MB，备份需要约 %.1f MB" % (free, need),
+               f"剩余空间 {free:.0f} MB，备份需要约 {need:.1f} MB",
                free_mb=round(free, 1), need_mb=round(need, 1))
 
     return r
@@ -227,14 +224,14 @@ def check_shot_restore(shot_versions, shot_id, version, target_path=None,
     versions = shot_versions.list(shot_id)
     hit = [v for v in versions if v.get("version") == version]
     if not hit:
-        r.block("version_missing", "版本不存在：%s" % version)
+        r.block("version_missing", f"版本不存在：{version}")
         return r
 
     v = hit[0]
     d = shot_versions._shot_dir(shot_id)
     src = d / v["file"]
     if not src.exists():
-        r.block("file_missing", "版本文件丢失：%s" % v["file"])
+        r.block("file_missing", f'版本文件丢失：{v["file"]}')
         return r
 
     # 2. 任务运行中（按策略处理）
@@ -246,21 +243,21 @@ def check_shot_restore(shot_versions, shot_id, version, target_path=None,
 
         if policy == "block":
             r.block("job_running",
-                    "%s，请先等待完成或取消" % _running_desc(),
+                    f"{_running_desc()}，请先等待完成或取消",
                     count=len(running), jobs=running[:5],
                     hint="可用策略：wait / cancel / force")
             return r
         elif policy == "wait":
-            r.warn("will_wait", "%s，还原会排队" % _running_desc(),
+            r.warn("will_wait", f"{_running_desc()}，还原会排队",
                    count=len(running))
         elif policy == "cancel":
-            r.warn("will_cancel", "%s，还原前会先取消" % _running_desc(),
+            r.warn("will_cancel", f"{_running_desc()}，还原前会先取消",
                    count=len(running))
         elif policy == "force":
-            r.warn("forcing", "%s，但已选择强制还原" % _running_desc(),
+            r.warn("forcing", f"{_running_desc()}，但已选择强制还原",
                    count=len(running))
         else:
-            r.block("job_running", "%s，未知策略 %r" % (_running_desc(), policy),
+            r.block("job_running", f"{_running_desc()}，未知策略 {policy!r}",
                     count=len(running))
             return r
 
@@ -273,14 +270,13 @@ def check_shot_restore(shot_versions, shot_id, version, target_path=None,
         min_need = MIN_VIDEO_BYTES if ext in (".mp4", ".mov") else MIN_IMAGE_BYTES
         if size < min_need:
             r.block("too_small",
-                    "版本文件太小（%d 字节，最小 %d），可能损坏"
-                    % (size, min_need))
+                    f"版本文件太小（{size} 字节，最小 {min_need}），可能损坏")
             return r
         r.info["target_size"] = size
         r.info["target_seed"] = v.get("seed")
         r.info["target_ts"] = v.get("ts") or ""
     except Exception as exc:  # noqa: BLE001
-        r.block("stat_failed", "读取版本信息失败：%r" % exc)
+        r.block("stat_failed", f"读取版本信息失败：{exc!r}")
         return r
 
     # 4. 内容一致性（与当前正式素材比）
@@ -328,7 +324,7 @@ def check_trash_restore(trash_item):
     # 1. 是否已还原过
     if trash_item.get("restored"):
         r.block("already_restored",
-                "该条目已于 %s 还原过" % (trash_item.get("restored_at") or "?"))
+                f'该条目已于 {trash_item.get("restored_at") or "?"} 还原过')
         return r
 
     # 2. 文件是否还在
@@ -363,8 +359,7 @@ def check_trash_restore(trash_item):
                 })
     if occupied:
         r.warn("target_occupied",
-               "%d 个原位置已被占用，还原时会加时间戳后缀"
-               % len(occupied), count=len(occupied))
+               f"{len(occupied)} 个原位置已被占用，还原时会加时间戳后缀", count=len(occupied))
 
     r.info["occupied"] = occupied
     return r
@@ -395,21 +390,21 @@ def check_snapshot_restore(snapshot_manifest, chapter_dir,
 
         if policy == "block":
             r.block("job_running",
-                    "%s，请先等待完成或取消" % _running_desc(),
+                    f"{_running_desc()}，请先等待完成或取消",
                     count=len(running), jobs=running[:5],
                     hint="可用策略：wait / cancel / force")
             return r
         elif policy == "wait":
-            r.warn("will_wait", "%s，还原会排队" % _running_desc(),
+            r.warn("will_wait", f"{_running_desc()}，还原会排队",
                    count=len(running))
         elif policy == "cancel":
-            r.warn("will_cancel", "%s，还原前会先取消" % _running_desc(),
+            r.warn("will_cancel", f"{_running_desc()}，还原前会先取消",
                    count=len(running))
         elif policy == "force":
-            r.warn("forcing", "%s，但已选择强制还原" % _running_desc(),
+            r.warn("forcing", f"{_running_desc()}，但已选择强制还原",
                    count=len(running))
         else:
-            r.block("job_running", "%s，未知策略 %r" % (_running_desc(), policy),
+            r.block("job_running", f"{_running_desc()}，未知策略 {policy!r}",
                     count=len(running))
             return r
 
@@ -430,8 +425,7 @@ def check_snapshot_restore(snapshot_manifest, chapter_dir,
 
     if will_overwrite:
         r.warn("will_overwrite",
-               "会覆盖 %d 个当前文件：%s"
-               % (len(will_overwrite), ", ".join(will_overwrite[:5])),
+               f'会覆盖 {len(will_overwrite)} 个当前文件：{", ".join(will_overwrite[:5])}',
                count=len(will_overwrite), files=will_overwrite[:10])
     r.info["will_overwrite"] = will_overwrite
 
@@ -474,7 +468,7 @@ class RollbackGuard:
             idx = int("".join(c for c in shot_id if c.isdigit()))
         except ValueError:
             idx = 0
-        target = d / (("shot_%02d" % idx) + ext) if idx else None
+        target = d / ((f"shot_{idx:02d}") + ext) if idx else None
         return check_shot_restore(sv, shot_id, version, target, policy=pol)
 
     @staticmethod

@@ -33,7 +33,7 @@ def validate_image(path, min_bytes=MIN_IMAGE_BYTES):
         return False, "文件不存在"
     size = path.stat().st_size
     if size < min_bytes:
-        return False, "体积过小（%d 字节，最小 %d）" % (size, min_bytes)
+        return False, f"体积过小（{size} 字节，最小 {min_bytes}）"
     try:
         from PIL import Image
         with Image.open(path) as im:
@@ -41,9 +41,9 @@ def validate_image(path, min_bytes=MIN_IMAGE_BYTES):
         with Image.open(path) as im:
             w, h = im.size
             if w < 8 or h < 8:
-                return False, "尺寸异常 %dx%d" % (w, h)
+                return False, f"尺寸异常 {w}x{h}"
     except Exception as exc:  # noqa: BLE001
-        return False, "无法解码：%s" % exc
+        return False, f"无法解码：{exc}"
     return True, ""
 
 
@@ -58,7 +58,7 @@ def _probe(path, timeout=30):
                            encoding="utf-8", errors="replace", timeout=timeout)
         return (r.stderr or "") + (r.stdout or "")
     except Exception as exc:  # noqa: BLE001
-        return "PROBE_ERROR: %s" % exc
+        return f"PROBE_ERROR: {exc}"
 
 
 def _duration_of(text):
@@ -81,11 +81,11 @@ def validate_media(path, min_bytes, has_video=False, deep=False):
         return False, "文件不存在"
     size = path.stat().st_size
     if size < min_bytes:
-        return False, "体积过小（%d 字节）" % size
+        return False, f"体积过小（{size} 字节）"
 
     info = _probe(path)
     if info.startswith("PROBE_ERROR"):
-        return False, "无法读取：%s" % info
+        return False, f"无法读取：{info}"
     if "Duration: N/A" in info or "Invalid data" in info:
         return False, "文件头损坏（可能缺 moov）"
 
@@ -107,18 +107,65 @@ def validate_media(path, min_bytes, has_video=False, deep=False):
                 encoding="utf-8", errors="replace", timeout=300)
             err = (r.stderr or "").strip()
             if err:
-                return False, "解码出错：%s" % err.splitlines()[0][:80]
+                return False, f"解码出错：{err.splitlines()[0][:80]}"
         except Exception as exc:  # noqa: BLE001
-            return False, "深校验失败：%s" % exc
+            return False, f"深校验失败：{exc}"
 
     return True, ""
 
 
-def validate_audio(path, deep=False):
-    return validate_media(path, MIN_AUDIO_BYTES, has_video=False, deep=deep)
+# 低于这个音量就认定是静音（人声正常在 -30 ~ -15 dB）
+SILENT_DB = -60.0
+
+
+def mean_volume_db(path, timeout=30):
+    """返回平均音量（dB）。探测失败返回 None。"""
+    import re
+    try:
+        r = subprocess.run(
+            [_ffmpeg(), "-i", str(path), "-af", "volumedetect",
+             "-f", "null", "-"],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=timeout)
+        m = re.search(r"mean_volume:\s*(-?[\d.]+) dB", r.stderr or "")
+        return float(m.group(1)) if m else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def is_silent_audio(path):
+    """音频是不是静音（有音频流但没声音）。"""
+    v = mean_volume_db(path)
+    if v is None:
+        return False          # 探测不了就当它不是静音，别误判
+    return v < SILENT_DB
+
+
+def validate_audio(path, deep=False, check_silence=False):
+    """校验音频文件能否复用。
+
+    check_silence=True 时额外检查是否静音 ——
+    静音文件在「有没有音频流」这一层是合法的，
+    不复用检查的话，一次误覆盖就永远不会自动修好。
+    """
+    ok, why = validate_media(path, MIN_AUDIO_BYTES, has_video=False, deep=deep)
+    if not ok:
+        return ok, why
+    if check_silence and is_silent_audio(path):
+        return False, "音频是静音（可能被空跑覆盖过）"
+    return True, ""
 
 
 def validate_video(path, deep=False):
+    """校验视频文件是否可用（能读到流、时长 > 0、体积达标）。
+
+    Args:
+        path: 视频路径
+        deep: True 时完整解码一遍（慢，但能抓出中间损坏）
+
+    Returns:
+        (ok, 失败原因)。ok 为 True 时原因是空字符串。
+    """
     return validate_media(path, MIN_VIDEO_BYTES, has_video=True, deep=deep)
 
 
@@ -132,11 +179,11 @@ def validate_json(path, required=None, min_bytes=MIN_JSON_BYTES):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except Exception as exc:  # noqa: BLE001
-        return False, "JSON 解析失败：%s" % exc
+        return False, f"JSON 解析失败：{exc}"
 
     for key in (required or []):
         if not isinstance(data, dict) or key not in data:
-            return False, "缺少字段 %s" % key
+            return False, f"缺少字段 {key}"
     return True, ""
 
 
@@ -152,7 +199,7 @@ def validate_xlsx(path):
         if n == 0:
             return False, "没有任何工作表"
     except Exception as exc:  # noqa: BLE001
-        return False, "无法打开：%s" % exc
+        return False, f"无法打开：{exc}"
     return True, ""
 
 

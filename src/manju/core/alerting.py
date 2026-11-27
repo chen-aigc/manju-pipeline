@@ -42,7 +42,7 @@ import urllib.error
 import urllib.request
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 
 LEVELS = ("info", "warn", "error", "critical")
@@ -124,12 +124,12 @@ class AlertManager:
     def mute(self, kind, seconds=3600):
         with self._lock:
             self._muted[kind] = time.time() + int(seconds)
-        return True, "已静音 %s %d 秒" % (kind, seconds)
+        return True, f"已静音 {kind} {seconds} 秒"
 
     def unmute(self, kind):
         with self._lock:
             self._muted.pop(kind, None)
-        return True, "已取消静音 %s" % kind
+        return True, f"已取消静音 {kind}"
 
     def _is_muted(self, kind):
         exp = self._muted.get(kind)
@@ -156,14 +156,14 @@ class AlertManager:
         """
         level = level if level in LEVELS else "warn"
         now = time.time()
-        full_key = "%s:%s" % (kind, key)
+        full_key = f"{kind}:{key}"
 
         with self._lock:
             self._counts[full_key] += 1
             count = self._counts[full_key]
 
             alert = {
-                "id": "%d_%d" % (int(now * 1000), self._counts[full_key]),
+                "id": f"{int(now * 1000)}_{self._counts[full_key]}",
                 "kind": kind,
                 "key": key,
                 "level": level,
@@ -189,7 +189,7 @@ class AlertManager:
             elif muted:
                 reason = "已静音"
             elif in_cooldown:
-                reason = "冷却中（%d 秒内已发过）" % self.cooldown
+                reason = f"冷却中（{self.cooldown} 秒内已发过）"
             else:
                 reason = ""
 
@@ -226,8 +226,8 @@ class AlertManager:
     def _send_log(self, alert):
         sym = {"info": "·", "warn": "!", "error": "✗",
                "critical": "!!"}.get(alert["level"], "·")
-        cnt = " (第 %d 次)" % alert["count"] if alert["count"] > 1 else ""
-        print("[告警%s] %s%s" % (sym, alert["message"], cnt))
+        cnt = f' (第 {alert["count"]} 次)' if alert["count"] > 1 else ""
+        print(f'[告警{sym}] {alert["message"]}{cnt}')
         return {"ok": True}
 
     def _send_feishu(self, alert):
@@ -239,13 +239,13 @@ class AlertManager:
                 "critical": "🚨 严重",
                 "info": "ℹ️ 提示",
             }.get(alert["level"], "提示")
-            lines = ["**类别**：%s" % alert["kind"],
-                     "**内容**：%s" % alert["message"]]
+            lines = [f'**类别**：{alert["kind"]}',
+                     f'**内容**：{alert["message"]}']
             if alert["count"] > 1:
-                lines.append("**累计**：第 %d 次" % alert["count"])
+                lines.append(f'**累计**：第 {alert["count"]} 次')
             for k, v in (alert.get("extra") or {}).items():
                 if isinstance(v, (str, int, float)):
-                    lines.append("**%s**：%s" % (k, v))
+                    lines.append(f"**{k}**：{v}")
             ok, msg = notify.send(title, "\n".join(lines), alert["level"])
             return {"ok": ok, "msg": msg}
         except Exception as exc:  # noqa: BLE001
@@ -261,9 +261,9 @@ class AlertManager:
             req.add_header("Content-Type", "application/json")
             with urllib.request.urlopen(req, timeout=10) as resp:
                 return {"ok": resp.status < 400,
-                        "msg": "HTTP %s" % resp.status}
+                        "msg": f"HTTP {resp.status}"}
         except urllib.error.HTTPError as exc:
-            return {"ok": False, "msg": "HTTP %s" % exc.code}
+            return {"ok": False, "msg": f"HTTP {exc.code}"}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "msg": repr(exc)}
 
@@ -321,7 +321,7 @@ class AlertManager:
                     x["acked"] = True
                     n += 1
             self._save()
-        return True, "已确认 %d 条" % n
+        return True, f"已确认 {n} 条"
 
     def clear(self):
         """清空历史（保留配置）。"""
@@ -404,8 +404,8 @@ alerts = make_alerts()
 def cost_alert(job_id, shot_id, amount, limit):
     """成本超阈值告警。"""
     return alerts.emit(
-        "cost", "%s/%s" % (job_id, shot_id), "warn",
-        "镜头 %s 成本 ¥%.3f 超过阈值 ¥%.2f" % (shot_id, amount, limit),
+        "cost", f"{job_id}/{shot_id}", "warn",
+        f"镜头 {shot_id} 成本 ¥{amount:.3f} 超过阈值 ¥{limit:.2f}",
         value=round(amount, 4), limit=limit,
         job_id=job_id, shot_id=shot_id)
 
@@ -414,17 +414,16 @@ def vram_alert(used_mb, limit_mb):
     """显存超阈值告警。"""
     return alerts.emit(
         "vram", "gpu0", "error" if used_mb > limit_mb else "warn",
-        "显存占用 %.0f MB 超过阈值 %.0f MB" % (used_mb, limit_mb),
+        f"显存占用 {used_mb:.0f} MB 超过阈值 {limit_mb:.0f} MB",
         value=round(used_mb, 1), limit=limit_mb)
 
 
 def job_alert(job_id, project, status, reason=""):
     """任务失败/完成告警。"""
     level = "error" if status == "failed" else "info"
-    msg = "任务 %s（%s）%s" % (job_id, project,
-                               "失败" if status == "failed" else "完成")
+    msg = f'任务 {job_id}（{project}）{"失败" if status == "failed" else "完成"}'
     if reason:
-        msg += "：%s" % reason
+        msg += f"：{reason}"
     return alerts.emit("job", job_id, level, msg,
                        job_id=job_id, project=project, status=status)
 
@@ -432,7 +431,7 @@ def job_alert(job_id, project, status, reason=""):
 def consistency_alert(job_id, shot_id, level, notes):
     """一致性告警。"""
     return alerts.emit(
-        "consistency", "%s/%s" % (job_id, shot_id),
+        "consistency", f"{job_id}/{shot_id}",
         "warn" if level == "WARN" else "error",
-        "镜头 %s 一致性 %s：%s" % (shot_id, level, "；".join(notes)[:100]),
+        f'镜头 {shot_id} 一致性 {level}：{"；".join(notes)[:100]}',
         job_id=job_id, shot_id=shot_id)

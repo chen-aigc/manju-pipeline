@@ -139,7 +139,7 @@ class StoryState:
 
     # ---------------- 记录 ----------------
     def record_shot(self, shot_id, characters, scene="", light="",
-                    time_of_day="", location="", events=None):
+                    time_of_day="", location="", events=None, image=""):
         """记录一镜的状态。
 
         Args:
@@ -150,8 +150,9 @@ class StoryState:
             time_of_day: 时间
             location:    地点
             events:      本镜发生的事件（如 ["包扎伤口"]），用于清除状态
+            image:       本镜采用的图片路径（供下一镜做画面延续）
         """
-        self.data["shots"][shot_id] = {
+        rec = {
             "characters": characters,
             "scene": scene,
             "light": light,
@@ -160,6 +161,9 @@ class StoryState:
             "events": events or [],
             "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
+        if image:
+            rec["image"] = str(image)
+        self.data["shots"][shot_id] = rec
         self.save()
 
     def get_shot(self, shot_id):
@@ -203,7 +207,7 @@ class StoryState:
         for name in prompt_characters:
             st = prev_chars.get(name)
             if not st:
-                warnings.append("角色 %s 在上一镜没有记录，无法传递状态" % name)
+                warnings.append(f"角色 {name} 在上一镜没有记录，无法传递状态")
                 continue
 
             # 逐字段检查持久规则
@@ -224,15 +228,15 @@ class StoryState:
                 # 加到提示词
                 if isinstance(val, list):
                     if val:
-                        parts.append("%s 保持 %s：%s" % (name, field, "、".join(val)))
+                        parts.append(f'{name} 保持 {field}：{"、".join(val)}')
                 else:
-                    parts.append("%s 保持 %s：%s" % (name, field, val))
+                    parts.append(f"{name} 保持 {field}：{val}")
 
         # 光线/时间也传递
         if prev.get("light"):
-            parts.append("光线保持：%s" % prev["light"])
+            parts.append(f'光线保持：{prev["light"]}')
         if prev.get("location"):
-            parts.append("地点：%s" % prev["location"])
+            parts.append(f'地点：{prev["location"]}')
 
         return "；".join(parts), warnings
 
@@ -297,10 +301,9 @@ class StoryState:
                 if st.get("wounds"):
                     bits.append("伤:" + "/".join(st["wounds"]))
                 if bits:
-                    desc.append("%s(%s)" % (name, ",".join(bits)))
-            lines.append("%s | %s | %s" % (sid, s.get("scene", ""), " ".join(desc)))
+                    desc.append(f'{name}({",".join(bits)})')
+            lines.append(f'{sid} | {s.get("scene", "")} | {" ".join(desc)}')
         return "\n".join(lines)
 
     def __repr__(self):
-        return "<StoryState %s shots=%d>" % (
-            self.path.parent.name, len(self.data.get("shots", {})))
+        return f'<StoryState {self.path.parent.name} shots={len(self.data.get("shots", {}))}>'

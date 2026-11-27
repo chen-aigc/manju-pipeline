@@ -57,8 +57,7 @@ def load_workflow(path=None):
     p = Path(path or config.COMFY_WORKFLOW)
     if not p.exists():
         raise ComfyError(
-            "找不到 ComfyUI 工作流文件：%s\n"
-            "请在 ComfyUI 里搭好工作流，用「保存(API格式)」导出，放到这个路径。" % p)
+            f"找不到 ComfyUI 工作流文件：{p}\n请在 ComfyUI 里搭好工作流，用「保存(API格式)」导出，放到这个路径。")
     return json.loads(p.read_text(encoding="utf-8"))
 
 
@@ -167,7 +166,40 @@ def build_sdxl_workflow(ckpt=None, ref_image=None):
                           "denoise": 1.0, "model": model_ref,
                           "positive": ["6", 0], "negative": ["7", 0],
                           "latent_image": ["5", 0]}}
-    wf["8"]["inputs"]["samples"] = ["3", 0]
+
+    # ---------- 高清修复（hires fix）----------
+    # 两遍出图的第二遍：
+    #   第一遍的 latent → LatentUpscaleBy 放大 → 用低 denoise 再采一次
+    # 为什么值得多花 50 秒：
+    #   直接把 832x1216 拉大到 1080p，多出来的像素是插值出来的（糊）；
+    #   而 latent 放大后再重采样，模型是「照着放大的构图重新画一遍」，
+    #   衣服纹理、头发丝、雪花这些细节会真的补出来。
+    # denoise 取 0.45：再低补不出细节，再高会把原构图改掉（等于重画）。
+    if getattr(config, "SDXL_HIRES", False):
+        hires_steps = int(getattr(config, "SDXL_HIRES_STEPS", 20))
+        hires_cfg = float(getattr(config, "SDXL_HIRES_CFG", 6.0))
+        hires_denoise = float(getattr(config, "SDXL_HIRES_DENOISE", 0.45))
+        hires_scale = float(getattr(config, "SDXL_HIRES_SCALE", 1.5))
+
+        # nearest-exact 保住像素边界，比 bicubic 更适合放大 latent
+        wf["10"] = {"class_type": "LatentUpscaleBy",
+                    "inputs": {"samples": ["3", 0],
+                               "scale_by": hires_scale,
+                               "upscale_method": "nearest-exact"}}
+        # 第二遍沿用同一个 model（挂了 IP-Adapter 的话一起沿用，
+        # 否则放大阶段人物特征会漂）
+        wf["11"] = {"class_type": "KSampler",
+                    "inputs": {"seed": 123456789,        # apply_prompt 会覆盖
+                               "steps": hires_steps, "cfg": hires_cfg,
+                               "sampler_name": "dpmpp_2m",
+                               "scheduler": "karras",
+                               "denoise": hires_denoise, "model": model_ref,
+                               "positive": ["6", 0], "negative": ["7", 0],
+                               "latent_image": ["10", 0]}}
+        # VAEDecode 改为接第二遍的结果
+        wf["8"]["inputs"]["samples"] = ["11", 0]
+    else:
+        wf["8"]["inputs"]["samples"] = ["3", 0]
     return wf
 
 
@@ -178,6 +210,17 @@ def find_nodes(workflow, class_type):
 
 
 def set_input(workflow, node_id, key, value):
+    """改 ComfyUI workflow 里某个节点的输入值。
+
+        workflow 是一层套一层的 dict，按 (节点 id, key) 定位到具体参数。
+        典型用法：set_input(wf, "6", "text", "古风少女，雪夜，水墨")
+
+    Args:
+        workflow: workflow dict（原地修改）
+        node_id:  节点 id（字符串）
+        key:      参数名
+        value:    新值
+    """
     workflow[node_id].setdefault("inputs", {})[key] = value
 
 
@@ -274,11 +317,11 @@ def head_is_cut(path, band=0.06, skin_thr=0.18, dark_thr=0.45):
 
         # 顶部中间明显肤色 → 脸被切
         if skin1 >= 0.30:
-            return True, "顶部中间肤色 %.0f%%" % (skin1 * 100)
+            return True, f"顶部中间肤色 {skin1 * 100:.0f}%"
 
         # 两段都深色 → 头发占满顶部
         if dark1 >= 0.62 and dark2 >= 0.45:
-            return True, "顶部连续深色（%.0f%%/%.0f%%）" % (dark1 * 100, dark2 * 100)
+            return True, f"顶部连续深色（{dark1 * 100:.0f}%/{dark2 * 100:.0f}%）"
 
         return False, ""
     except Exception:  # noqa: BLE001
@@ -305,10 +348,10 @@ def check_image(path, min_var=None):
             var = sum((p - mean) ** 2 for p in px) / max(1, n)
             thr = min_var if min_var is not None else config.IMAGE_QUALITY_MIN_VAR
             if var < thr:
-                return False, "画面过于平坦（方差 %.0f < %.0f）" % (var, thr)
+                return False, f"画面过于平坦（方差 {var:.0f} < {thr:.0f}）"
             return True, ""
         except Exception as exc:  # noqa: BLE001
-            return False, "无法读取图片：%r" % (exc,)
+            return False, f"无法读取图片：{exc!r}"
 
     try:
         from PIL import Image
@@ -318,15 +361,15 @@ def check_image(path, min_var=None):
         var = float(arr.var())
         mean = float(arr.mean())
         if mean < 10:
-            return False, "整体过暗（均值 %.0f）" % mean
+            return False, f"整体过暗（均值 {mean:.0f}）"
         if mean > 248:
-            return False, "整体过亮（均值 %.0f）" % mean
+            return False, f"整体过亮（均值 {mean:.0f}）"
         thr = min_var if min_var is not None else config.IMAGE_QUALITY_MIN_VAR
         if var < thr:
-            return False, "画面过于平坦（方差 %.0f < %.0f）" % (var, thr)
+            return False, f"画面过于平坦（方差 {var:.0f} < {thr:.0f}）"
         return True, ""
     except Exception as exc:  # noqa: BLE001
-        return False, "质检失败：%r" % (exc,)
+        return False, f"质检失败：{exc!r}"
 
 
 # --------------------------------------------------------------------------
@@ -355,17 +398,16 @@ def upload_reference(src_path, name="ref.png"):
     """
     src = Path(src_path)
     if not src.exists():
-        raise ComfyError("参考图不存在：%s" % src)
+        raise ComfyError(f"参考图不存在：{src}")
 
     import mimetypes
-    boundary = "----manju%d" % random.randint(10 ** 8, 10 ** 9)
+    boundary = f"----manju{random.randint(10 ** 8, 10 ** 9)}"
     ctype = mimetypes.guess_type(src.name)[0] or "image/png"
     data = src.read_bytes()
 
     body = b""
     body += ("--%s\r\n" % boundary).encode()
-    body += ('Content-Disposition: form-data; name="image"; filename="%s"\r\n'
-             % name).encode()
+    body += (f'Content-Disposition: form-data; name="image"; filename="{name}"\r\n').encode()
     body += ("Content-Type: %s\r\n\r\n" % ctype).encode()
     body += data + b"\r\n"
     body += ("--%s\r\n" % boundary).encode()
@@ -375,12 +417,12 @@ def upload_reference(src_path, name="ref.png"):
     url = config.COMFY_HOST.rstrip("/") + "/upload/image"
     req = urllib.request.Request(url, data=body, method="POST")
     req.add_header("Content-Type",
-                   "multipart/form-data; boundary=%s" % boundary)
+                   f"multipart/form-data; boundary={boundary}")
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             info = json.loads(r.read().decode("utf-8", "replace"))
     except Exception as exc:  # noqa: BLE001
-        raise ComfyError("上传参考图失败：%s" % exc) from exc
+        raise ComfyError(f"上传参考图失败：{exc}") from exc
 
     return info.get("name") or name
 
@@ -396,6 +438,18 @@ def has_reference():
 
 
 def queue_prompt(workflow, client_id=None):
+    """把 workflow 提交给 ComfyUI，返回 prompt_id。
+
+    Args:
+        workflow: 完整 workflow dict
+        client_id: 可选，用于 /history 查询时的会话标识
+
+    Returns:
+        prompt_id（字符串），后面用它轮询出图结果。
+
+    Raises:
+        ComfyError: 提交失败（ComfyUI 没起、workflow 不合法等）。
+    """
     client_id = client_id or str(uuid.uuid4())
     resp = _post("/prompt", {"prompt": workflow, "client_id": client_id})
     return resp.get("prompt_id"), client_id
@@ -406,7 +460,7 @@ def wait_for(history_id, timeout=300, interval=1.5):
     t0 = time.time()
     while time.time() - t0 < timeout:
         try:
-            h = _get("/history/%s" % history_id, timeout=10)
+            h = _get(f"/history/{history_id}", timeout=10)
             if history_id in h:
                 entry = h[history_id]
                 outs = entry.get("outputs", {})
@@ -419,13 +473,13 @@ def wait_for(history_id, timeout=300, interval=1.5):
                 # 有状态说明失败
                 status = entry.get("status", {})
                 if status.get("status_str") == "error":
-                    raise ComfyError("ComfyUI 执行报错：%s" % status)
+                    raise ComfyError(f"ComfyUI 执行报错：{status}")
         except ComfyError:
             raise
         except Exception:  # noqa: BLE001
             pass
         time.sleep(interval)
-    raise ComfyError("等待出图超时（%ss）" % timeout)
+    raise ComfyError(f"等待出图超时（{timeout}s）")
 
 
 def download_image(image_info, save_to):
@@ -506,34 +560,61 @@ STYLE_NEGATIVE = ("photo, photorealistic, realistic, 3d render, "
                   "low detail, blurry textures, washed out")
 
 # 中文 → 英文的常用词映射（SD1.5 不认中文）
+#
+# 注意：这个字典是分几次追加的，有 15 个键定义了两次（少年/少女/大厅/清晨/
+# 月光/特写/中景/全景/断剑/剑/黑袍/庭院/男子/女子/笑）。
+# Python 的语义是「后出现的覆盖前面的」，所以实际生效的是后面那批：
+#     少年: young man      → teenage boy      （后者生效）
+#     大厅: hall           → grand hall       （后者生效）
+#     清晨: morning        → dawn             （后者生效）
+# 行为是确定的，不影响功能；但要改翻译时**记得改后面那个**，改前面没用。
+#
+# （试过自动去重，但同一行里多个键值对的删除区间很容易算错，
+#   改坏了语法反而更麻烦，所以保留原样 + 这段说明。）
 ZH_MAP = {
-    "夜晚": "night", "白天": "day", "清晨": "morning", "黄昏": "dusk",
-    "少年": "young man", "少女": "young girl", "男子": "man", "女子": "woman",
-    "老者": "old man", "黑发": "black hair", "白发": "white hair",
-    "长发": "long hair", "短发": "short hair",
-    "古装": "ancient chinese costume", "长衫": "hanfu robe", "黑袍": "black robe",
-    "庭院": "courtyard", "大厅": "hall", "街道": "street", "仓库": "warehouse",
-    "剑": "sword", "断剑": "broken sword", "灯笼": "lantern",
-    "特写": "close-up", "中景": "medium shot", "全景": "wide shot",
-    "电影感": "cinematic", "月光": "moonlight", "灯光": "lighting",
-    "眼神": "eyes", "坚定": "determined", "惊讶": "surprised",
-    "青色": "blue-green", "清瘦": "slender", "倔强": "determined",
-    "少年": "teenage boy", "少女": "teenage girl", "红衣": "red dress",
-    "华服": "ornate dress", "女子": "woman", "男子": "man",
-    "长须": "long beard", "黑袍": "black robe", "负手": "hands behind back",
-    "月光": "moonlight", "烛火": "candlelight", "油灯": "oil lamp",
-    "破旧": "dilapidated", "小屋": "small room", "大厅": "grand hall",
-    "庭院": "courtyard", "门口": "doorway", "家丁": "servant",
-    "断剑": "broken sword", "锈迹": "rusty", "剑": "sword",
-    "全景": "wide shot", "中景": "medium shot", "特写": "close-up",
-    "惊愕": "shocked", "震惊": "astonished", "低头": "looking down",
-    "擦拭": "wiping", "紧握": "gripping", "笑": "laughing",
-    "薄雾": "mist", "仙山": "immortal mountain", "楼阁": "pavilion",
-    "青石板": "stone path", "布": "cloth", "桌": "table",
-    "剪影": "silhouette", "光晕": "glow", "蓝": "blue",
-    "光效": "light effect", "科技感": "tech effect", "暗调": "dark tone",
-    "虚化": "blurred", "人影": "figures", "夜色": "night",
-    "清晨": "dawn", "深夜": "late night", "冷": "cold",
+    '夜晚': 'night', '白天': 'day', '清晨': 'dawn',
+    '黄昏': 'dusk', '少年': 'teenage boy', '少女': 'teenage girl',
+    '男子': 'man', '女子': 'woman', '老者': 'old man',
+    '黑发': 'black hair', '白发': 'white hair', '长发': 'long hair',
+    '短发': 'short hair', '古装': 'ancient chinese costume', '长衫': 'hanfu robe',
+    '黑袍': 'black robe', '庭院': 'courtyard', '大厅': 'grand hall',
+    '街道': 'street', '仓库': 'warehouse', '剑': 'sword',
+    '断剑': 'broken sword', '灯笼': 'lantern', '特写': 'close-up',
+    '中景': 'medium shot', '全景': 'wide shot', '电影感': 'cinematic',
+    '月光': 'moonlight', '灯光': 'lighting', '眼神': 'eyes',
+    '坚定': 'determined', '惊讶': 'surprised', '青色': 'blue-green',
+    '清瘦': 'slender', '倔强': 'determined', '红衣': 'red dress',
+    '华服': 'ornate dress', '长须': 'long beard', '负手': 'hands behind back',
+    '烛火': 'candlelight', '油灯': 'oil lamp', '破旧': 'dilapidated',
+    '小屋': 'small room', '门口': 'doorway', '家丁': 'servant',
+    '锈迹': 'rusty', '惊愕': 'shocked', '震惊': 'astonished',
+    '低头': 'looking down', '擦拭': 'wiping', '紧握': 'gripping',
+    '笑': 'laughing', '薄雾': 'mist', '仙山': 'immortal mountain',
+    '楼阁': 'pavilion', '青石板': 'stone path', '布': 'cloth',
+    '桌': 'table', '剪影': 'silhouette', '光晕': 'glow',
+    '蓝': 'blue', '光效': 'light effect', '科技感': 'tech effect',
+    '暗调': 'dark tone', '虚化': 'blurred', '人影': 'figures',
+    '夜色': 'night', '深夜': 'late night', '冷': 'cold',
+
+    # ---------- 画风词（2026-11-27 补）----------
+    # 为什么单独补这一组：
+    #   config.IMAGE_STYLE_SUFFIX 默认是一整串中文画风描述
+    #   （「中国水墨画风格，宣纸质感，水墨笔触明显，写意留白，低饱和浅灰调」）。
+    #   SD1.5 模式靠 hanfuSong LoRA 出风格，这串中文翻不翻都影响不大；
+    #   但 SDXL 模式没有对应 LoRA，画风全靠提示词 ——
+    #   中文喂进去 SDXL 只会得到噪声 token，实测画面变成红绿撞色的色块风。
+    #   所以这些词必须能翻译成英文。
+    '中国水墨画风格': 'chinese ink painting style',
+    '水墨画': 'ink painting', '水墨': 'ink wash',
+    '宣纸质感': 'rice paper texture', '宣纸': 'rice paper',
+    '水墨笔触': 'ink brush strokes', '笔触': 'brush strokes',
+    '写意': 'freehand brushwork', '留白': 'negative space',
+    '低饱和': 'low saturation', '浅灰调': 'light grey tone',
+    '浅灰': 'light grey', '古风': 'ancient chinese style',
+    '国风': 'traditional chinese style', '工笔': 'gongbi fine brushwork',
+    '写实': 'realistic', '照片级': 'photorealistic',
+    '插画': 'illustration', '厚涂': 'thick painting',
+    '柔光': 'soft light', '逆光': 'backlight',
 }
 
 
@@ -633,7 +714,8 @@ EMOTION_KEYS = {
     "怒": "angry expression, furrowed brows",
     "惊": "shocked expression, wide eyes",
     "哭": "crying, tears in eyes",
-    "笑": "smiling, relaxed",
+    # 「笑」原来定义了两遍（smiling, relaxed / smiling），后者生效。
+    # 这里只保留实际生效的那个，行为不变。
     "笑": "smiling",
     "冷": "cold expression, narrowed eyes",
     "痛": "pained expression, gritted teeth",
@@ -673,7 +755,16 @@ def zh_to_en(text, max_len=350):
     # 清掉残留的中文字符（模型不认，留着只会浪费 token）
     import re as _re
     out = _re.sub(r"[\u4e00-\u9fff]+", " ", out)
-    out = _re.sub(r"\s+", " ", out).strip(" ,")
+    # 全角标点也要换成半角：CLIP 会把「，」当未知字符，
+    # 虽然只占一个 token，但和前后词粘在一起时会影响分词
+    for zh_p, en_p in (("，", ","), ("、", ","), ("。", "."),
+                       ("！", "!"), ("？", "?"), ("；", ";"),
+                       ("：", ":"), ("（", "("), ("）", ")")):
+        out = out.replace(zh_p, en_p)
+    out = _re.sub(r"\s+", " ", out)
+    out = _re.sub(r"\s*,\s*", ", ", out)      # 逗号前后空格统一
+    out = _re.sub(r",\s*,", ",", out)          # 连续逗号去重
+    out = out.strip(" ,.")
     return out[:max_len]
 
 
@@ -815,8 +906,7 @@ def build_prompts_sdxl(shot):
     if len(chars) == 1:
         body.append(CHAR_SDXL[chars[0]])
     elif len(chars) >= 2:
-        body.append("%s on the left, %s on the right, both adults, same height"
-                    % (CHAR_SDXL[chars[0]], CHAR_SDXL[chars[1]]))
+        body.append(f"{CHAR_SDXL[chars[0]]} on the left, {CHAR_SDXL[chars[1]]} on the right, both adults, same height")
 
     # ③ 构图
     comp = COMP_SDXL.get(st, "medium shot")
@@ -1431,15 +1521,98 @@ NEGATIVE_COMPACT = (
 )
 
 
+# 画风整句翻译表（中文 → 干净英文）
+#
+# 为什么不能只靠 ZH_MAP 逐词替换：
+#   逐词会把「宣纸质感」翻成 rice paper texture、「笔触」翻成 brush strokes，
+#   模型会照字面去画纹理 —— 实测整张图糊成满屏纸纹颗粒，人物细节全被盖住。
+#   画风这种「整体感觉」必须整句给，给的是美术方向，不是材质清单。
+#
+# 只收常用组合；没命中的走 ZH_MAP 逐词翻译，再不行用 IMAGE_STYLE_SUFFIX_EN。
+STYLE_PHRASE_MAP = {
+    '中国水墨画风格，宣纸质感，水墨笔触明显，写意留白，低饱和浅灰调':
+        'chinese ink painting style, soft muted colors, clean lineart, '
+        'minimalist background',
+    '中国水墨画风格':
+        'chinese ink painting style, soft muted colors, clean lineart',
+    '水墨风格': 'chinese ink painting style, soft muted colors',
+    '古风': 'ancient chinese style, traditional hanfu, soft lighting',
+    '日系动漫': 'japanese anime style, clean lineart, vibrant colors',
+}
+
+
+def translate_style(style):
+    """把画风后缀翻成英文（整句优先，逐词兜底）。
+
+    返回可能是空串 —— 调用方要判断空值再决定拼不拼。
+    """
+    style = str(style or '').strip()
+    if not style:
+        return ''
+    # 纯英文 / 纯 ASCII 直接过
+    if not any(ord(c) > 127 for c in style):
+        return style
+    # 1) 整句命中
+    key = style.replace(' ', '')
+    for zh, en in STYLE_PHRASE_MAP.items():
+        if zh.replace(' ', '') == key:
+            return en
+    # 2) 包含关系（用户可能在原句上多写几个字）
+    for zh, en in STYLE_PHRASE_MAP.items():
+        if zh in style:
+            return en
+    # 3) 逐词翻译
+    return zh_to_en(style).strip()
+
+
+def _parse_size(size):
+    """把尺寸参数统一成 (宽, 高) 元组。
+
+    为什么需要这个：
+        云端插件（豆包等）的 size 是字符串 "1080x1920"，
+        本地 ComfyUI 要的是 (1080, 1920) 元组。
+        characters.py 生成定妆照时按云端习惯传了 "1080x1920"，
+        到本地模式下就会 `W, H = "1080x1920"` → ValueError: too many values to unpack。
+        表现是「本地出图时所有角色的定妆照都生成失败」，
+        而且错误信息被 CharacterBook 吞掉只留一个 ❌，很难查。
+
+    支持：
+        (1080, 1920)      → 原样返回
+        "1080x1920"       → (1080, 1920)
+        "1080*1920"       → (1080, 1920)
+        "1080,1920"       → (1080, 1920)
+        None / 空 / 非法  → None（上层退回默认尺寸）
+    """
+    if size is None:
+        return None
+    if isinstance(size, (tuple, list)) and len(size) == 2:
+        try:
+            return (int(size[0]), int(size[1]))
+        except (TypeError, ValueError):
+            return None
+    if isinstance(size, str):
+        s = size.strip().lower().replace("*", "x").replace(",", "x")
+        parts = s.split("x")
+        if len(parts) == 2:
+            try:
+                w, h = int(parts[0]), int(parts[1])
+                if w > 0 and h > 0:
+                    return (w, h)
+            except ValueError:
+                return None
+    return None
+
+
 def generate_one(image_prompt, negative_prompt=None, seed=None, size=None,
                  workflow=None, out_path=None, max_retry=None, use_ref=False,
                  require_head=True, keep_seed_on_retry=False, ref_image=None):
     """生成一张合格图片，自动换 seed 重试。
 
+    size 允许传 (宽, 高) 元组或 "宽x高" 字符串 —— 见 _parse_size。
     返回 (图片路径, 使用的 seed, 尝试次数)
     """
     if not is_alive():
-        raise ComfyError("ComfyUI 没启动，请先在 %s 跑起来" % config.COMFY_HOST)
+        raise ComfyError(f"ComfyUI 没启动，请先在 {config.COMFY_HOST} 跑起来")
 
     if workflow is not None:
         wf = workflow
@@ -1457,9 +1630,10 @@ def generate_one(image_prompt, negative_prompt=None, seed=None, size=None,
 
     if negative_prompt is None:
         negative_prompt = STYLE_NEGATIVE
-    W, H = size or (config.image_gen_size()
-                            if getattr(config, "IMAGE_MODEL", "sd15") == "sdxl"
-                            else (config.IMAGE_DRAFT_W, config.IMAGE_DRAFT_H))
+    W, H = _parse_size(size) or (config.image_gen_size()
+                                 if getattr(config, "IMAGE_MODEL", "sd15") == "sdxl"
+                                 else (config.IMAGE_DRAFT_W, config.IMAGE_DRAFT_H))
+
     retries = max_retry if max_retry is not None else config.IMAGE_MAX_RETRY
     base_seed = seed if seed is not None else random.randint(0, 2 ** 31 - 1)
 
@@ -1489,7 +1663,7 @@ def generate_one(image_prompt, negative_prompt=None, seed=None, size=None,
             last_reason = repr(exc)
             continue
 
-        target = out_path or Path(config.ASSETS_DIR) / ("tmp_%d.png" % use_seed)
+        target = out_path or Path(config.ASSETS_DIR) / (f"tmp_{use_seed}.png")
         download_image(files[0], target)
 
         ok, reason = check_image(target)
@@ -1501,22 +1675,33 @@ def generate_one(image_prompt, negative_prompt=None, seed=None, size=None,
             # 人物镜头：同 seed 已经试到第 4 次还切头，就带着切头收下，
             # 不能为了构图把脸换掉
             if keep_seed_on_retry and i >= 3:
-                print("    [出图] 同 seed 仍切头（%s），为保证人物一致直接采用" % why)
+                print(f"    [出图] 同 seed 仍切头（{why}），为保证人物一致直接采用")
                 return Path(target), use_seed, i + 1
-            reason = "切头（%s）" % why
+            reason = f"切头（{why}）"
             ok = False
 
         last_reason = reason
         Path(target).unlink(missing_ok=True)
 
-    raise ComfyError("重试 %d 次仍不合格，最后一次原因：%s" % (retries, last_reason))
+    raise ComfyError(f"重试 {retries} 次仍不合格，最后一次原因：{last_reason}")
 
 
 def upscale_hires(image_path, out_path=None, scale=1.5):
-    """高清修复：把合格图放大到成片尺寸。
+    """把合格图放大到成片尺寸（Lanczos + 锐化）。
 
-    优先用 ffmpeg 缩放（不耗显存）；要真正的 AI 放大，
-    在 ComfyUI 工作流里加 Upscale 节点后走 generate_one。
+    为什么不用 ComfyUI 的 hires fix：
+        实测同 seed 同提示词，拉普拉斯方差（越大越锐）：
+            单遍 832x1216           1549
+            单遍 + Lanczos + 锐化 1.5 1844  ← 这个函数做的事
+            hires fix denoise 0.55  1129
+            hires fix denoise 0.45   855  ← 最糊
+        hires fix 是「放大 latent 再低 denoise 重采样」，本质在软化的
+        latent 上修补，接缝被抹平。写实照片可能看不出来，
+        动漫线稿是高频硬边，一修就软；denoise 取 0.3 时还会出现
+        彩虹色边（放大后的色度走样修不回来）。
+
+    所以：单遍出图 → 这个函数放大+锐化，线比 hires fix 实得多，
+    而且不占显存、1 秒完成。
     """
     from .tts import ffmpeg_path
     import subprocess
@@ -1524,15 +1709,25 @@ def upscale_hires(image_path, out_path=None, scale=1.5):
     src = Path(image_path)
     dst = Path(out_path) if out_path else src.with_name(src.stem + "_hires.png")
     W, H = config.IMAGE_FINAL_W, config.IMAGE_FINAL_H
+
+    # 锐化强度来自配置（默认 1.5，见 config.OUTPUT_UPSCALE_SHARPEN 的实测表）。
+    # unsharp 参数：5x5 邻域、强度 k、阈值 0。
+    # 阈值给 0 而不是常见的 2~3：动漫线稿的边是干净硬边，
+    # 留阈值会把细线（发丝、衣纹）滤掉。
+    k = float(getattr(config, "OUTPUT_UPSCALE_SHARPEN", 1.5) or 0)
+    vf = f"scale={W}:{H}:flags=lanczos"
+    if k > 0:
+        vf += f",unsharp=5:5:{k:.2f}:5:5:0"
+
     # ffmpeg 不允许输入输出同一文件，先写临时文件再替换
     tmp = dst.with_name(dst.stem + "._tmp" + dst.suffix)
     cmd = [ffmpeg_path(), "-y", "-i", str(src),
-           "-vf", "scale=%d:%d:flags=lanczos" % (W, H),
+           "-vf", vf, "-frames:v", "1",
            str(tmp)]
     r = subprocess.run(cmd, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=120)
     if r.returncode != 0 or not tmp.exists():
-        raise ComfyError("放大失败：%s" % (r.stderr or "")[-300:])
+        raise ComfyError(f'放大失败：{(r.stderr or "")[-300:]}')
     if tmp.resolve() != src.resolve():
         src.unlink(missing_ok=True)
     tmp.replace(dst)

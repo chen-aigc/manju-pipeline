@@ -94,11 +94,11 @@ class ShotResult:
         self.scores[name] = round(value, 4)
         if value < warn_th:
             self.level = "FAIL"
-            self.notes.append("%s=%.3f（差异大）" % (name, value))
+            self.notes.append(f"{name}={value:.3f}（差异大）")
         elif value < ok_th:
             if self.level != "FAIL":
                 self.level = "WARN"
-            self.notes.append("%s=%.3f（略低）" % (name, value))
+            self.notes.append(f"{name}={value:.3f}（略低）")
 
     def to_dict(self):
         return {
@@ -110,7 +110,7 @@ class ShotResult:
         }
 
     def __repr__(self):
-        return "<%s %s %s>" % (self.shot_id, self.level, self.scores)
+        return f"<{self.shot_id} {self.level} {self.scores}>"
 
 
 class BatchReport:
@@ -136,19 +136,18 @@ class BatchReport:
             "=" * 62,
             "一致性检查报告",
             "=" * 62,
-            "  镜头总数: %d     OK: %d   WARN: %d   FAIL: %d"
-            % (n, st["OK"], st["WARN"], st["FAIL"]),
+            f'  镜头总数: {n}     OK: {st["OK"]}   WARN: {st["WARN"]}   FAIL: {st["FAIL"]}',
         ]
         if st["FAIL"]:
             lines.append("")
             lines.append("  ── 需要重做 ──")
             for r in self.failures():
-                lines.append("    %-10s %s" % (r.shot_id, "；".join(r.notes)))
+                lines.append(f'    {r.shot_id:<10} {"；".join(r.notes)}')
         if st["WARN"]:
             lines.append("")
             lines.append("  ── 建议人工看一眼 ──")
             for r in self.warnings():
-                lines.append("    %-10s %s" % (r.shot_id, "；".join(r.notes)))
+                lines.append(f'    {r.shot_id:<10} {"；".join(r.notes)}')
         if st["OK"] == n:
             lines.append("")
             lines.append("  ✅ 全部一致")
@@ -191,7 +190,7 @@ class ConsistencyChecker:
             fp = fingerprint(p)
         except Exception as exc:  # noqa: BLE001
             r.level = "FAIL"
-            r.notes.append("读取失败：%r" % exc)
+            r.notes.append(f"读取失败：{exc!r}")
             return r
         r.evaluate("vs_baseline", similarity(fp, self.ref_fp))
         return r
@@ -274,12 +273,10 @@ class ConsistencyChecker:
 
                 if is_absolute_low and (is_ranked_worst or is_relative_low):
                     r.level = "FAIL"
-                    r.notes.append("偏离群体 median=%.3f（全体中位 %.3f）"
-                                   % (s["median"], all_med))
+                    r.notes.append(f'偏离群体 median={s["median"]:.3f}（全体中位 {all_med:.3f}）')
                 elif is_ranked_worst and is_relative_low:
                     r.level = "WARN"
-                    r.notes.append("略偏离 median=%.3f（全体中位 %.3f）"
-                                   % (s["median"], all_med))
+                    r.notes.append(f'略偏离 median={s["median"]:.3f}（全体中位 {all_med:.3f}）')
                 else:
                     r.level = "OK"
                 results.append(r)
@@ -294,10 +291,10 @@ class ConsistencyChecker:
                 }
                 if s["median"] < cut:
                     r.level = "FAIL"
-                    r.notes.append("与群体差异大 median=%.3f" % s["median"])
+                    r.notes.append(f'与群体差异大 median={s["median"]:.3f}')
                 elif s["median"] < THRESHOLD_OK:
                     r.level = "WARN"
-                    r.notes.append("偏离群体 median=%.3f" % s["median"])
+                    r.notes.append(f'偏离群体 median={s["median"]:.3f}')
                 results.append(r)
 
         return BatchReport(results)

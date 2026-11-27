@@ -30,9 +30,7 @@ class LockBusy(LockError):
     def __init__(self, info):
         self.info = info or {}
         super().__init__(
-            "项目正在运行中（进程 %s，已跑 %s 分钟）"
-            % (self.info.get("pid", "?"),
-               int((time.time() - self.info.get("started_ts", time.time())) / 60)))
+            f'项目正在运行中（进程 {self.info.get("pid", "?")}，已跑 {int((time.time() - self.info.get("started_ts", time.time())) / 60)} 分钟）')
 
 
 class ProjectLock:
@@ -83,7 +81,7 @@ class ProjectLock:
             if os.name == "nt":
                 import subprocess
                 r = subprocess.run(
-                    ["tasklist", "/FI", "PID eq %s" % pid, "/NH"],
+                    ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
                     capture_output=True, text=True, timeout=10)
                 return str(pid) in (r.stdout or "")
             os.kill(int(pid), 0)
@@ -106,9 +104,7 @@ class ProjectLock:
                     not self.owner_alive(info)
 
                 if can_take:
-                    print("[lock] 接管陈旧锁（原进程 %s，心跳 %s）" % (
-                        info.get("pid", "?"),
-                        info.get("heartbeat", "未知")))
+                    print(f'[lock] 接管陈旧锁（原进程 {info.get("pid", "?")}，心跳 {info.get("heartbeat", "未知")}）')
                     self._break_lock()
                     continue
 
@@ -188,7 +184,7 @@ class ProjectLock:
         return False
 
     def __repr__(self):
-        return "<ProjectLock %s held=%s>" % (self.project, self._held)
+        return f"<ProjectLock {self.project} held={self._held}>"
 
 
 def list_locks(root):
@@ -214,6 +210,6 @@ def unlock(project_dir, force=False):
     if not info:
         return False, "没有锁"
     if not force and not lk.is_stale(info) and lk.owner_alive(info):
-        return False, "锁仍被活着的进程 %s 持有，加 --force 强制清" % info.get("pid")
+        return False, f'锁仍被活着的进程 {info.get("pid")} 持有，加 --force 强制清'
     lk._break_lock()
-    return True, "已清除（原进程 %s）" % info.get("pid", "?")
+    return True, f'已清除（原进程 {info.get("pid", "?")}）'

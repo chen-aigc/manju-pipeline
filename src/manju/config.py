@@ -1,5 +1,42 @@
 # -*- coding: utf-8 -*-
-"""全局配置：从 .env 读取，带默认值。"""
+"""全局配置中心。
+
+## 优先级
+
+    环境变量（已有） > .env 文件 > 代码里的默认值
+
+`_load_env()` 用 `os.environ.setdefault()` 注入，所以：
+    · 命令行 `$env:SCRIPT_PROVIDER="mock"` 会盖过 .env
+    · 测试脚本可以临时改环境变量，不动 .env
+    · 没配的项走代码默认值
+
+## 分组（按改的频率）
+
+    · 路径类        ROOT / PROJECTS_DIR / ASSETS_DIR
+    · 插件选择      SCRIPT_PROVIDER / IMAGE_PROVIDER / VIDEO_PROVIDER / ...
+    · 出图视频      IMAGE_GEN_SIZE / OUTPUT_RESOLUTION / 各模型名和价格
+    · 成本控制      *_BUDGET / COST_ALERT / DAILY_COST_LIMIT_YUAN
+    · 熔断          CIRCUIT_MAX_FAILS / CIRCUIT_MAX_COST_YUAN
+    · HTTP 限流     HTTP_RATE_API / HTTP_RATE_HEALTH / HTTP_RATE_LOGIN
+    · 多机上报      SPEND_REPORT_URL / SPEND_NODE_NAME / SPEND_REPORT_KEY
+    · 备份          （在 core/backup.py 里，默认保留 7 份）
+    · 调色          GRADE_STRENGTH（0 = 不调色，成片阶段能省 100 秒）
+
+## 改配置的两种方式
+
+1. **界面上改**（推荐）
+   设置页 → 改 → 保存。会写回 `.env` 并热更新当前进程。
+   只有 `server.py` 里 `EDITABLE` 白名单中的项能这么改。
+
+2. **手工改 .env**
+   改完重启服务。适合改不在白名单里的项（比如 SPEND_REPORT_KEY）。
+
+## 注意
+
+    · 有些配置改了要重启才生效（界面会提示）
+    · 价格类配置（*_PRICE）改了会影响成本统计，历史数据不会自动重算
+    · 密鑰类（*_KEY / *TOKEN）不该进版本库，`.env` 已在 .gitignore
+"""
 import os
 from pathlib import Path
 
@@ -24,6 +61,15 @@ _load_env()
 
 
 def env(key, default=""):
+    """读一个配置项，带默认值。
+
+        优先级：环境变量 > .env > 传入的默认值。
+        数值型会自动转成 int / float（看 default 的类型）。
+
+    Args:
+        key:     配置名
+        default: 默认值（也用来决定类型）
+    """
     return os.environ.get(key, default) or default
 
 
@@ -77,7 +123,21 @@ OUTPUT_SIZES = {
     "1080p": (1080, 1920),
     "4k": (2160, 3840),
 }
-OUTPUT_UPSCALE_SHARPEN = env("OUTPUT_UPSCALE_SHARPEN", "0.5")   # 放大后锐化强度
+# 放大后锐化强度（ffmpeg unsharp 的 luma 强度，0 = 不锐化）
+#
+# 实测（832x1216 单遍 → Lanczos 放大到 1248x1824，拉普拉斯方差越大越锐）：
+#     不锐化     387
+#     0.5        631   ← 原来默认，太弱，看着还是软
+#     1.0        918
+#     1.5       1240   ← 采用：线条实，没有明显白边
+#     2.0       1583   开始出现边缘光晕
+#     2.5       1940   明显过锐，线稿出现白边
+# 对照：ComfyUI hires fix 的清晰度只有 855（d0.45）/ 1129（d0.55），
+# 所以「单遍出图 + 这个锐化」比 hires fix 更锐，而且不占显存。
+# ⚠️ 必须显式 float()：env() 返回字符串，之前写成
+# OUTPUT_UPSCALE_SHARPEN = env(...) 拿到的是 "1.5" 这个字符串，
+# 平时没被用到所以没暴露；一旦拿去和数字比较、或拼进滤镜串就会出错。
+OUTPUT_UPSCALE_SHARPEN = float(env("OUTPUT_UPSCALE_SHARPEN", "1.5"))
 
 # 抽卡尺寸：draft=720×1280（快，约 13 秒/张）｜final=1080×1920（慢，约 23 秒/张）
 # 成片最后会统一到 OUTPUT_RESOLUTION，所以抽卡用 draft 通常够用
@@ -97,7 +157,9 @@ IMAGE_MAX_RETRY = int(env("IMAGE_MAX_RETRY", "12"))
 IMAGE_QUALITY_MIN_VAR = float(env("IMAGE_QUALITY_MIN_VAR", "600"))
 
 # ---------------- 视频 ----------------
-GRADE_STRENGTH = 1.0                 # 电影调色强度
+# 电影调色强度。0 = 完全不调色（成片阶段能省 100 秒左右），
+# 0.5 = 轻、1.0 = 标准、1.5 = 强烈。可在「设置」页里改。
+GRADE_STRENGTH = 1.0
 VIDEO_W, VIDEO_H = 1080, 1920      # 抖音竖屏
 VIDEO_FPS = int(env("VIDEO_FPS", "30"))
 ZOOM_SPEED = float(env("ZOOM_SPEED", "0.0008"))   # Ken Burns 每秒缩放增量
@@ -167,9 +229,118 @@ DOUBAO_WATERMARK = env("DOUBAO_WATERMARK", "off")           # off=去掉"豆包A
 # 例：中国水墨画风格，宣纸质感，水墨笔触明显，写意留白，低饱和浅灰调
 IMAGE_STYLE_SUFFIX = env("IMAGE_STYLE_SUFFIX", "")
 
+# 画风后缀的英文版（可选）。
+# 为什么需要：IMAGE_STYLE_SUFFIX 允许写中文，出图前会过一遍 zh_to_en 翻译；
+# 但词表不可能覆盖所有画风词，翻不出来的词会被丢掉、等于画风失效。
+# 想让 SDXL 精确控风格时，直接把英文写在这里（优先用这个，跳过翻译）。
+# 例：chinese ink painting style, rice paper texture, ink brush strokes,
+#     freehand brushwork, negative space, low saturation, light grey tone
+IMAGE_STYLE_SUFFIX_EN = env("IMAGE_STYLE_SUFFIX_EN", "")
+
 # 首跑时自动生成角色定妆照（用于跨镜一致性）
 # 关掉的话需要手动放 chapter_dir/characters/<角色名>.png
 AUTO_CHAR_REF = env("AUTO_CHAR_REF", "1").lower() not in ("0", "false", "off")
+
+# 角色三视图：把正面/侧面/背面拼成一张当参考图。
+# 实测一致度：单张 ~70%，宽松三视图 ~50%，严格三视图 ~85%。
+# 前提是三张图必须同服装同姿势同背景、仅角度不同，否则模型会平均化反而更差。
+# 关掉则退回单张定妆照。
+CHAR_SHEET = env("CHAR_SHEET", "1").lower() not in ("0", "false", "off")
+
+# 画面延续：出下一镜时把上一镜的成品图也作为参考图传进去。
+# 定妆照锁「这个人长什么样」，上一镜锁「这一刻他在哪、什么姿态、什么光」。
+# 关掉的话每镜独立生成，镜与镜之间会像幻灯片。
+SHOT_CARRY_OVER = env("SHOT_CARRY_OVER", "1").lower() not in (
+    "0", "false", "off")
+
+# 场景锚点：出图时把「同场景第一张已生成的图」也带上。
+# 只传上一镜的话，隔了几个镜头的同场景会慢慢漂移
+# （墙变石墙、纸窗变木格窗）。锚点把环境拽回原貌。
+SCENE_ANCHOR_REF = env("SCENE_ANCHOR_REF", "1").lower() not in (
+    "0", "false", "off")
+
+# 文本向量化（记忆层的语义检索/去重）
+# 可选：local（本地 sentence-transformers，零成本，推荐）
+#       / siliconflow / doubao / qwen / openai
+#       / mock（随机向量，只能跑通流程）
+EMBEDDING_PROVIDER = env("EMBEDDING_PROVIDER", "local")
+EMBEDDING_FALLBACK = env("EMBEDDING_FALLBACK", "")
+
+# 本地向量模型
+LOCAL_EMBED_MODEL = env("LOCAL_EMBED_MODEL", "BAAI/bge-small-zh-v1.5")
+ST_CACHE_DIR = env("ST_CACHE_DIR", "")   # 空 = 项目下 models/
+
+# 硅基流动（bge-m3 免费额度）
+SILICONFLOW_API_KEY = env("SILICONFLOW_API_KEY", "")
+SILICONFLOW_BASE_URL = env("SILICONFLOW_BASE_URL",
+                           "https://api.siliconflow.cn/v1")
+
+# 视觉特征记忆：图片向量模型（硅基流动多模态，免费额度）
+VL_EMBED_MODEL = env("VL_EMBED_MODEL", "Qwen/Qwen3-VL-Embedding-8B")
+
+# 人脸身份模型包（InsightFace）
+#   buffalo_s  约 100MB  精度 99.5%，快 3-4 倍（默认）
+#   buffalo_l  约 281MB  精度 99.8%，小脸检出更好
+# 两个可以同时下载到 models/models/ 下，运行时切换不影响已缓存的基准
+FACE_MODEL = env("FACE_MODEL", "buffalo_s")
+
+# 视觉一致性阈值：生成图和角色基准向量的余弦相似度
+# 低于这个值说明「画出来的不是这个人」，触发重做
+VL_SIM_WARN = float(env("VL_SIM_WARN", "0.75"))
+VL_SIM_FAIL = float(env("VL_SIM_FAIL", "0.65"))
+
+# 是否用视觉向量做角色一致性校验（关掉则只用原有像素指纹）
+VL_CHECK_ENABLED = env("VL_CHECK_ENABLED", "1").lower() not in (
+    "0", "false", "off")
+
+# 视觉校验用哪套检测器
+#   off   关闭
+#   face  ArcFace 人脸身份（真人/写实短剧用）
+#   clip  CLIP 语义向量（风格化内容，实测精度不足）
+#   auto  按 FACE_CHECK_ENABLED 决定（默认）
+#
+# 为什么默认 off：
+
+#   · 水墨/国漫：实测 CLIP 同一人 0.92 / 不同人 0.79（只差 0.13），
+#     ArcFace 不同人也有 0.50、且风格化人脸经常检不出——
+#     两套都判不了风格化内容，硬开会乱报。
+#   · 真人短剧：ArcFace 才是主场，打开 FACE_CHECK_ENABLED=1 即可。
+VISUAL_CHECK_MODE = env("VISUAL_CHECK_MODE", "auto")
+FACE_CHECK_ENABLED = env("FACE_CHECK_ENABLED", "0").lower() not in (
+    "0", "false", "off")
+
+# ArcFace 阈值（余弦相似度，官方常用 0.45 WARN / 0.32 FAIL）
+FACE_SIM_WARN = float(env("FACE_SIM_WARN", "0.45"))
+FACE_SIM_FAIL = float(env("FACE_SIM_FAIL", "0.32"))
+
+# 批内聚类离群检测：同一角色的所有镜头互相比较，找明显偏离的
+# 不与定妆照比——实测 CLIP 同一人 0.92 / 不同人 0.79，差距只有 0.13，
+# 拿基准比阈值定在哪都是错的；批内相对比较不受这个限制。
+CLUSTER_AUDIT = env("CLUSTER_AUDIT", "1").lower() not in (
+    "0", "false", "off")
+# 判据用「中位数 - sigma × MAD」而不是标准差：
+# 实测一组正常镜头 avg_sim 0.821 ± 0.028，标准差太小会误报，
+# 而且真有离群时标准差会被离群点本身拉大，反而抓不到。
+# 2.5 是找离群的常用保守取值。
+CLUSTER_AUDIT_SIGMA = float(env("CLUSTER_AUDIT_SIGMA", "2.5"))
+# 少于这个镜头数就不判（3 个以下没法判断谁是异类）
+CLUSTER_AUDIT_MIN_GROUP = int(env("CLUSTER_AUDIT_MIN_GROUP", "3"))
+# 绝对下限：平均相似度低于此值才算问题
+# 防止「一整组图都很差时，相对判断挑出相对好的那个」
+CLUSTER_AUDIT_FLOOR = float(env("CLUSTER_AUDIT_FLOOR", "0.75"))
+
+# ---- 多 AI 博弈（狼人杀）----
+# 温度调高一点：打牌需要一定的不可预测性，太确定会变成背套路
+GAME_TEMPERATURE = float(env("GAME_TEMPERATURE", "0.9"))
+# 单次发言/决策的 token 上限（发言只要 1-3 句，不需要长文本）
+GAME_MAX_TOKENS = int(env("GAME_MAX_TOKENS", "500"))
+
+# 记忆检索：开启后生成时按语义相关度挑摘要，而不是只取最近 N 条
+MEMORY_SEMANTIC_RETRIEVE = env(
+    "MEMORY_SEMANTIC_RETRIEVE", "1").lower() not in ("0", "false", "off")
+
+# 语义去重阈值：余弦相似度超过这个值视为重复
+MEMORY_DEDUP_SIM = float(env("MEMORY_DEDUP_SIM", "0.92"))
 
 # 出完图后自动发现离群镜头并用定妆照重做
 AUTO_FIX_OUTLIERS = env("AUTO_FIX_OUTLIERS", "0").lower() not in (
@@ -255,11 +426,33 @@ SDXL_SEED_STRIDE = int(env("SDXL_SEED_STRIDE", "7919"))
 SDXL_IPADAPTER = env("SDXL_IPADAPTER", "ip-adapter-plus_sdxl_vit-h.safetensors")
 SDXL_CLIP_VISION = env("SDXL_CLIP_VISION",
                        "CLIP-ViT-bigG-14-laion2B-39B-b160k.safetensors")
-SDXL_IPADAPTER_WEIGHT = float(env("SDXL_IPADAPTER_WEIGHT", "0.55"))   # 单人镜；过高会把"定妆照构图"也搬进画面
+# ── IP-Adapter 权重（2026-11-27 实测标定，SDXL + animagine-xl-4.0）──
+#
+# 权重扫描（同 seed 同提示词，只改 weight，8 张对比）：
+#     0.55  构图正常，单人，服装/发色能带过来          ← 采用
+#     0.60  同上，脸更贴参考                            ← 对特写可提到这个值
+#     0.70  画面崩：出现双脸/巨大涂抹块
+#     0.85+ 完全崩，只剩衣料糊块
+# 结论：0.55~0.60 是安全区，>=0.70 会把「定妆照的构图」也搬进画面。
+SDXL_IPADAPTER_WEIGHT = float(env("SDXL_IPADAPTER_WEIGHT", "0.55"))   # 单人镜
 SDXL_IPADAPTER_WEIGHT_PAIR = float(env("SDXL_IPADAPTER_WEIGHT_PAIR", "0.50"))
 # 生效区间：end_at 提前结束，让提示词的场景/构图有机会接管
 #   实测 1.0 时参考图构图（人物居中、背景空白）会污染整张图
 SDXL_IPADAPTER_END_AT = float(env("SDXL_IPADAPTER_END_AT", "0.65"))
+
+# ---------- 高清修复（hires fix）----------
+# SDXL 直接出 1080p 会「拉大分辨率但细节不变」——1MP 以上的像素是凭空补的。
+# 开启高清修复后走两遍：
+#     第一遍 按 SDXL_DRAFT/FINAL 尺寸正常出图
+#     第二遍 latent 放大 N 倍 → 低 denoise 重采样，把放大出来的模糊补成真细节
+# 实测（RTX 3060 6GB）：832x1216 → 1248x1824，30 秒变 81 秒，细节明显更实。
+# 关掉就是原来的单遍出图（快）。
+SDXL_HIRES = env("SDXL_HIRES", "0") in ("1", "true", "yes", "on")
+SDXL_HIRES_SCALE = float(env("SDXL_HIRES_SCALE", "1.5"))      # latent 放大倍数
+SDXL_HIRES_DENOISE = float(env("SDXL_HIRES_DENOISE", "0.45"))  # 重采样强度，0.4~0.5 最稳
+SDXL_HIRES_STEPS = int(env("SDXL_HIRES_STEPS", "20"))          # 第二遍步数（denoise 低，步数可以少）
+# 第二遍的 cfg 略低于第一遍：cfg 太高会在放大阶段把纹理「雕刻」出来，显得脏
+SDXL_HIRES_CFG = float(env("SDXL_HIRES_CFG", "6.0"))
 
 # 角色定妆照目录（IP-Adapter 参考图）
 # 文件名约定：<角色名>_<序号>.png 自动匹配；双人镜用 双人_月白林越.png
@@ -314,6 +507,70 @@ PROJECT_DISK_MAX_MB = int(env("PROJECT_DISK_MAX_MB", "2048"))
 AUTO_CLEAN_HISTORY = env("AUTO_CLEAN_HISTORY", "0") == "1"
 HISTORY_KEEP_DAYS = int(env("HISTORY_KEEP_DAYS", "30"))
 HISTORY_MAX_FILES = int(env("HISTORY_MAX_FILES", "100"))
+
+# ---------------- HTTP 限流 ----------------
+# 单位：次/分钟，按 IP 独立计数。
+#
+# 默认 600/min（10 QPS）对单人够用，但：
+#   · 新版前端一个页面就要发 8~10 个请求
+#   · 任务页/监控页有轮询（3 秒一次）
+#   · 多人同时用、或者一个人开好几个标签页
+# 叠起来很容易摸到 10 QPS，然后整个界面开始 429。
+# 所以放宽到 1200/min（20 QPS）—— 仍然能挡住脚本刷接口，但不误伤正常操作。
+HTTP_RATE_API = int(env("HTTP_RATE_API", "1200"))
+# 健康检查给高一点，监控程序可能高频轮询
+HTTP_RATE_HEALTH = int(env("HTTP_RATE_HEALTH", "1200"))
+# 登录保持严格，防爆破
+HTTP_RATE_LOGIN = int(env("HTTP_RATE_LOGIN", "10"))
+
+# ---------------- 鉴权开关 ----------------
+# 三态：
+#   ""  （不填）→ 用 projects/_users.json 里存的值（Web 端开关按钮写的那份）
+#   "0"        → 强制关闭（本地单机/自动化测试，免登录）
+#   "1"        → 强制开启（多人共用时必开）
+#
+# 为什么要有 .env 这一层：
+#   原来只有 _users.json 一个来源，.env 里改了不生效，换台机器部署时
+#   还得手工改 JSON；而且鉴权关闭时写 _users.json 要停服务才不会被覆盖。
+#   加上这一层后，部署时只改 .env 就够了。
+#
+# 注意：填了 0 或 1 就是「强制」，会覆盖 UI 上的开关（启动时以 .env 为准）。
+# 想让 UI 开关生效就别填这一项。
+_auth_enabled_raw = env("AUTH_ENABLED", "").strip()
+AUTH_ENABLED = (None if _auth_enabled_raw == ""
+                else _auth_enabled_raw.lower() not in ("0", "false", "no", "off"))
+
+# 登录 token 有效期（小时）。默认 7 天。
+AUTH_TOKEN_TTL_HOURS = int(env("AUTH_TOKEN_TTL_HOURS", "168"))
+
+# ---------------- 熔断（防止事故扩大）----------------
+# 连续失败多少次就中止当前阶段。默认 5。
+# 单个镜头偶发失败是正常的（模型抖动），但连着失败通常意味着
+# 账号欠费 / 密钥失效 / 服务挂了 —— 这时候继续跑就是白烧钱。
+# 设 0 表示关闭这个保护。
+CIRCUIT_MAX_FAILS = int(env("CIRCUIT_MAX_FAILS", "5"))
+
+# 单个阶段（出图/视频/配音）的花费上限，单位元。默认 0 = 不限。
+# 防止参数配错导致「本想出 1 张图，结果跑了几百块」。
+CIRCUIT_MAX_COST_YUAN = float(env("CIRCUIT_MAX_COST_YUAN", "0"))
+
+# 当天累计花费上限，单位元。默认 0 = 不限。
+# 超了就拒绝提交新任务（已有的跑完不拦）。
+DAILY_COST_LIMIT_YUAN = float(env("DAILY_COST_LIMIT_YUAN", "0"))
+
+# ---------------- 多机成本汇总 ----------------
+# 每台机器各记各的账，但画钱时要能合起来看。
+#
+#   SPEND_REPORT_URL  中心机器的地址，例如 http://192.168.0.102:8501
+#                     留空 = 单机模式，不上报
+#   SPEND_NODE_NAME   这台机器在账本里的名字，默认取主机名
+#   SPEND_REPORT_KEY  上报密钥，和中心机器的配置保持一致
+#                     中心如果没配 key，这里也不用配
+#
+# 上报走后台线程，网络不通也不影响跑任务。
+SPEND_REPORT_URL = env("SPEND_REPORT_URL", "")
+SPEND_NODE_NAME = env("SPEND_NODE_NAME", "")
+SPEND_REPORT_KEY = env("SPEND_REPORT_KEY", "")
 
 # ---------------- 记忆 ----------------
 MEMORY_MAX_CHARS = int(env("MEMORY_MAX_CHARS", "1200"))

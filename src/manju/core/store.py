@@ -37,7 +37,6 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable
 
 
 # ---------------- 跨进程文件锁 ----------------
@@ -77,7 +76,7 @@ class _FileLock:
                     self._fh = None
                 if time.time() > deadline:
                     raise TimeoutError(
-                        "获取文件锁超时：%s" % self.lock_path)
+                        f"获取文件锁超时：{self.lock_path}")
                 time.sleep(0.01 + 0.02 * (time.time() % 1))
 
     def _acquire(self, fh):
@@ -175,15 +174,14 @@ class JsonStore:
             # 损坏：备份后返回默认值
             try:
                 bak = self.path.with_suffix(
-                    self.path.suffix + ".corrupt.%d" % int(time.time()))
+                    self.path.suffix + f".corrupt.{int(time.time())}")
                 self.path.replace(bak)
-                print("[store] %s 损坏，已备份到 %s"
-                      % (self.path.name, bak.name))
+                print(f"[store] {self.path.name} 损坏，已备份到 {bak.name}")
             except OSError:
                 pass
             return self._make_default()
         except OSError as exc:
-            print("[store] 读取 %s 失败：%r" % (self.path, exc))
+            print(f"[store] 读取 {self.path} 失败：{exc!r}")
             return self._make_default()
 
     def _sync_locked(self):
@@ -227,10 +225,26 @@ class JsonStore:
         """原子读-改-写（跨进程安全）。
 
         Args:
-            fn: f(data) -> data | None。返回 None 表示不保存。
+            fn: f(data) -> data。必须返回 data 才会保存。
 
         Returns:
             (ok, result)
+
+        为什么不再允许返回 None：
+            原来的约定是「fn 返回 None 表示不保存」，但这样写有个致命陷阱——
+            调用方很容易写成
+
+                store.update(lambda d: d.__setitem__("n", 1))
+
+            `__setitem__` 返回 None，于是「静默不保存」，而 update 依然返回
+            (True, data)，调用方以为成功了。数据就这么悄悄丢了。
+
+            这个坑踩过一次：测并发写入时用上面这种写法跑 200 次，
+            实际一次都没落盘，看起来像「丢失率 99.5%」的严重 bug，
+            查了半天才发现是调用方式不对。
+
+            现在改成：返回 None 直接报错。想表达「这次不用保存」就在 fn 里
+            抛异常（调用方会收到 (False, exc)，语义明确）。
         """
         with self._lock:
             # 跨进程锁包住整个 读-改-写
@@ -245,7 +259,12 @@ class JsonStore:
                     return False, exc
 
                 if result is None:
-                    return True, self._data
+                    raise TypeError(
+                        "JsonStore.update(fn) 的 fn 必须返回 data。\n"
+                        "  正确: def fn(d): d['k'] = v; return d\n"
+                        "  错误: store.update(lambda d: d.__setitem__('k', v))\n"
+                        "        （__setitem__ 返回 None，会静默不保存）"
+                    )
 
                 ok = self._save_unlocked()
                 return ok, self._data
@@ -256,11 +275,10 @@ class JsonStore:
             try:
                 ok, msg = self._validate(self._data)
                 if not ok:
-                    print("[store] 拒绝保存 %s：%s"
-                          % (self.path.name if self.path else "?", msg))
+                    print(f'[store] 拒绝保存 {self.path.name if self.path else "?"}：{msg}')
                     return False
             except Exception as exc:  # noqa: BLE001
-                print("[store] 校验异常：%r" % exc)
+                print(f"[store] 校验异常：{exc!r}")
                 return False
 
         if not self.path:
@@ -269,8 +287,7 @@ class JsonStore:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(
-                self.path.suffix + ".tmp.%d.%d"
-                % (os.getpid(), threading.get_ident()))
+                self.path.suffix + f".tmp.{os.getpid()}.{threading.get_ident()}")
             payload = json.dumps(self._data, ensure_ascii=False, indent=2)
             tmp.write_text(payload, encoding="utf-8")
             os.replace(str(tmp), str(self.path))
@@ -278,7 +295,7 @@ class JsonStore:
             self._save_count += 1
             return True
         except Exception as exc:  # noqa: BLE001
-            print("[store] 保存 %s 失败：%r" % (self.path, exc))
+            print(f"[store] 保存 {self.path} 失败：{exc!r}")
             return False
 
     def invalidate(self):
