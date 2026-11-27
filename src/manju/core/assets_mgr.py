@@ -37,6 +37,43 @@ from pathlib import Path
 from . import atomic, integrity
 
 
+# ================================================================ 视频目录
+#
+# 为什么需要这两个模块级函数：
+#   视频可能出现在两个目录 —— 管线换过输出位置：
+#       早期/新管线  videos/
+#       历史批次     videos_v2/（带版本号，便于新旧两批对比）
+#   2026-11-28 实况：断剑月白第 1 集的 videos/ 是空的，
+#   21 个片段全在 videos_v2/，而素材清单只扫 videos/
+#   → 素材页显示「有视频 0/40」。
+#
+#   读和写都要认这两个目录：
+#       读：两个都找（本函数）
+#       写：写到这一镜现有视频所在的目录（replace_video 里用 find_video 判断）
+#
+#   抽成模块级而不是类方法，因为 AssetInventory 和 AssetReplacer
+#   两个类都要用（原来是各写一份的隐患）。
+VIDEO_DIRS = ("videos", "videos_v2")
+
+
+def video_dirs(chapter_dir):
+    """返回可能存放视频的目录列表（按读取优先级）。"""
+    base = Path(chapter_dir)
+    return [base / name for name in VIDEO_DIRS]
+
+
+def find_video(chapter_dir, idx):
+    """找第 idx 镜的视频，两个目录都找。找不到返回 None。"""
+    for d in video_dirs(chapter_dir):
+        if not d.is_dir():
+            continue
+        for pat in ("shot_%02d.mp4", "shot_%02d.mov", "fix_%02d.mp4"):
+            p = d / (pat % idx)
+            if p.exists():
+                return p
+    return None
+
+
 # ================================================================ 素材清单
 class AssetInventory:
     """一集的全部素材清单。"""
@@ -47,7 +84,12 @@ class AssetInventory:
     def _img_dir(self):
         return self.chapter_dir / "images"
 
+    def _vid_dirs(self):
+        """视频可能出现的目录。见模块顶部的 video_dirs()。"""
+        return video_dirs(self.chapter_dir)
+
     def _vid_dir(self):
+        """主视频目录（写入时的兜底）。读取请用 _vid_dirs。"""
         return self.chapter_dir / "videos"
 
     def _audio_dir(self):
@@ -64,12 +106,8 @@ class AssetInventory:
         return None
 
     def _find_video(self, idx):
-        d = self._vid_dir()
-        for pat in ("shot_%02d.mp4", "shot_%02d.mov", "fix_%02d.mp4"):
-            p = d / (pat % idx)
-            if p.exists():
-                return p
-        return None
+        """找第 idx 镜的视频。两个目录都找（见模块顶部 find_video）。"""
+        return find_video(self.chapter_dir, idx)
 
     def _find_audio(self, idx):
         d = self._audio_dir()
@@ -118,11 +156,15 @@ class AssetInventory:
             m = re.search(r"(\d+)", p.stem)
             if m:
                 indices.add(int(m.group(1)))
-        for p in self._vid_dir().glob("*.mp4"):
-            import re
-            m = re.search(r"(\d+)", p.stem)
-            if m:
-                indices.add(int(m.group(1)))
+        # 视频两个目录都要扫，否则只有 videos_v2 的项目会漏镜
+        for d in self._vid_dirs():
+            if not d.is_dir():
+                continue
+            for p in d.glob("*.mp4"):
+                import re
+                m = re.search(r"(\d+)", p.stem)
+                if m:
+                    indices.add(int(m.group(1)))
 
         items = []
         for idx in sorted(indices):
@@ -260,24 +302,48 @@ class AssetReplacer:
         }
 
     def replace_video(self, idx, src_file, backup=True):
-        """替换视频。"""
-        d = self.chapter_dir / "videos"
+        """替换视频。
+
+        写到哪里：优先「这一镜现在视频所在的那个目录」。
+            2026-11-28 之前写死 `videos/`，但断剑月白的 21 个视频在
+            `videos_v2/` —— 那样替换会在 `videos/` 新建一个文件，
+            磁盘上同一镜出现两份，素材清单又会读到旧的那份（读顺序 videos 在前），
+            看起来就像「替换没生效」。
+            所以：已有视频在哪个目录就替换哪个；没有的话才用主目录 videos/。
+        """
+        existing = find_video(self.chapter_dir, idx)
+        if existing is not None:
+            d = existing.parent
+        else:
+            # 这一镜还没有视频 → 用主目录（模块底部 VIDEO_DIRS[0]）
+            d = Path(self.chapter_dir) / VIDEO_DIRS[0]
         d.mkdir(parents=True, exist_ok=True)
         target = d / (f"shot_{idx:02d}.mp4")
         shot_id = f"shot_{idx:03d}"
 
         backup_path = None
-        if backup and target.exists():
+        if backup and existing is not None and existing.exists():
             from .versioning import ShotVersions
             sv = ShotVersions(self.chapter_dir, kind="video")
-            meta = sv.add(shot_id, target,
+            meta = sv.add(shot_id, existing,
                           reason="替换前备份", provider="local")
             backup_path = meta.get("file") if meta else None
+
+        # 原文件不在标准名上（比如 fix_07.mp4）时，替换后要把它删掉，
+        # 否则 _find_video 会先命中旧文件，替换等于没做
+        stale = existing if (existing is not None
+                             and existing.name != target.name) else None
 
         atomic.atomic_copy(Path(src_file), target)
         ok, why = integrity.validate_video(target)
         if not ok:
             return False, f"视频校验失败：{why}"
+
+        if stale is not None:
+            try:
+                stale.unlink(missing_ok=True)
+            except OSError:
+                pass
 
         try:
             from .versioning import ShotVersions
