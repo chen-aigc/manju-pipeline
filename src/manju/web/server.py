@@ -3330,6 +3330,26 @@ def review_list(name, chapter):
     return {"items": items, "count": len(items)}
 
 
+@app.get("/api/statecheck/{name}/{chapter}")
+def state_check(name, chapter):
+    """状态体检：核对 state.json 的记录和磁盘实际文件是否一致。
+
+    为什么需要（2026-11-27 真实事故）：
+        断剑月白第 1 集的 state.json 是 11-20 的旧版（41 项），
+        而 11-26 真实跑完写的是 114 项 —— 22 个配音项在记录里查不到。
+        数据文件没丢，但下次重跑会以为「没做过」而重复生成：
+        出图一项 ¥0.20，视频一项 ¥4，整集重跑可能几十上百块。
+
+    自动备份解决不了这个 —— 备份只能回滚，不会告诉你「现在这份是旧的」。
+    """
+    from ..core.state_check import check_chapter
+
+    d = _chapter_dir(name, chapter)
+    r = check_chapter(d)
+    r["project"] = name
+    return r
+
+
 @app.post("/api/review/{name}/{chapter}/{shot_id}")
 def review_toggle(name, chapter, shot_id: int, payload: dict = Body(default={})):
     """标记 / 取消标记某一镜。
