@@ -315,7 +315,7 @@ class AssetReplacer:
         if existing is not None:
             d = existing.parent
         else:
-            # 这一镜还没有视频 → 用主目录（模块底部 VIDEO_DIRS[0]）
+            # 这一镜还没有视频 → 用主目录（模块顶部 VIDEO_DIRS[0]）
             d = Path(self.chapter_dir) / VIDEO_DIRS[0]
         d.mkdir(parents=True, exist_ok=True)
         target = d / (f"shot_{idx:02d}.mp4")

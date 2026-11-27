@@ -132,7 +132,7 @@ def check_chapter(chapter_dir):
     # 成片的实际文件名可能是语义化名字（断剑月白_第一章_雪夜.mp4），
     # 而 state 里记的是标准的 chapter_001.mp4。
     # 导出/改名之后这条会误报「文件不存在」，所以先看看目录里有没有别的 mp4。
-    # （server.py 的 _find_video 也是同样的思路）
+    # （assets_mgr.py 的 find_video / server.py 的 _find_video 也是同样思路）
     #
     # 下划线开头的（_video_noaudio.mp4 / _video_only.mp4）是剪辑中间产物，
     # 不能当成成片，否则提示里会显示错的文件名。
