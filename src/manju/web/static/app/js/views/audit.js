@@ -1,37 +1,50 @@
 /**
- * 审核页：一集的三种质量检查结果。
+ * 审核页：一集的三种质量检查结果 + 人工废图标记。
  *
- * 三块内容来自不同机制，放在一起看才有意义：
+ * 三块自动内容来自不同机制，放在一起看才有意义：
  *   1. 一致性巡检  —— 每张图和「群体的中位数」比，找出整体偏离的镜
  *   2. 批内聚类    —— 同一角色的镜互相比，找出「和同批角色都不像」的
  *   3. 三视图状态  —— 哪些角色有正面/侧/背，能不能拼图
  *
+ * 第四块是人工过图：
+ *   自动检查抓不到两类问题，只能靠人看 ——
+ *     · 结构崩坏：IP-Adapter 权重过高时画面变双脸/涂抹块，
+ *       方差和切头检测都判合格（实测 6 个 seed 有 1 张完全没脸，照样过关）
+ *     · 细节漂移：同一角色发色从深青黑变亮青绿，技术上没毛病但观众看得出换人
+ *   标完之后只需重跑被标的镜，不用整集重跑（一集 40 镜重跑要几十块）。
+ *
  * 为什么放在一页：
- *   三者互为补充。巡检看整体色调/结构，聚类看角色身份，三视图看源头素材。
- *   分散在三个页面会让人忘了它们其实是同一件事的三个角度。
+ *   自动报告和人工判断本来就该互相印证 —— 报告说 OK 但你看着崩，
+ *   那说明自动检查有盲区，这个信息比报告本身更有价值。
  */
-import { Audit, Projects } from '../api.js';
+import { Assets, Audit, Projects, Review } from '../api.js';
 import { el, mount, table, toast } from '../utils.js';
 
 const STORE_KEY = 'manju_audit_target';
 
-// 渲染 审核页：一集的三种质量检查结果
+// 渲染 审核页：一集的三种质量检查结果 + 人工废图标记
 export async function render(view) {
   const state = {
     projects: [],
     name: '',
     chapter: 1,
     data: null,
+    // 人工过图
+    shots: [],          // [{index, shot_type, characters, still}]
+    bad: new Set(),     // 被标记的镜号
+    badReasons: {},     // 镜号 -> 备注
+    onlyBad: false,     // 只看废图
   };
 
   // ---- 顶部选择器 ----
   const bar = el('div', { class: 'panel' });
   const summaryBox = el('div', { class: 'panel' });
+  const manualBox = el('div', { class: 'panel' });
   const consistBox = el('div', { class: 'panel' });
   const clusterBox = el('div', { class: 'panel' });
   const charBox = el('div', { class: 'panel' });
 
-  mount(view, [bar, summaryBox, consistBox, clusterBox, charBox]);
+  mount(view, [bar, summaryBox, manualBox, consistBox, clusterBox, charBox]);
 
   await loadProjects();
   renderBar();
@@ -125,14 +138,256 @@ export async function render(view) {
       state.data = null;
       toast('读取审核结果失败：' + e.message);
     }
+    await loadManual();
     renderAll();
+  }
+
+  /**
+   * 拉「人工过图」需要的数据：逐镜素材 + 已有的废图标记。
+   *
+   * 为什么两个接口都要：
+   *   /api/assets  给的是「有哪些镜、每镜有没有图、什么景别」
+   *   /api/review  给的是「哪几镜被人标成废图」
+   *   合并后才有完整的过图列表。两个请求并行，省一个往返。
+   *
+   * 任一失败都不让整页挂掉 —— 审核页的自动报告部分仍然要看。
+   */
+  async function loadManual() {
+    state.shots = [];
+    state.bad = new Set();
+    state.badReasons = {};
+
+    const [assetsRes, reviewRes] = await Promise.allSettled([
+      Assets.list(state.name, state.chapter),
+      Review.list(state.name, state.chapter),
+    ]);
+
+    if (assetsRes.status === 'fulfilled' && assetsRes.value) {
+      const d = assetsRes.value;
+      const shots = Array.isArray(d.shots) ? d.shots : [];
+      state.shots = shots.map((s) => {
+        const files = s.files || {};
+        const still = files.still || {};
+        return {
+          index: s.index,
+          shot_type: s.shot_type || '',
+          characters: s.characters || [],
+          scene: s.scene || '',
+          narration: s.narration || '',
+          // path 是磁盘绝对路径，前端要转成 /media/ 的 URL
+          still: still.path || '',
+          hasStill: !!still.path,
+          variants: still.variants || 0,
+        };
+      });
+    }
+
+    if (reviewRes.status === 'fulfilled' && reviewRes.value) {
+      const items = (reviewRes.value.items || []);
+      for (const it of items) {
+        state.bad.add(Number(it.shot));
+        if (it.reason) state.badReasons[Number(it.shot)] = it.reason;
+      }
+    }
   }
 
   function renderAll() {
     renderSummary();
+    renderManual();
     renderConsistency();
     renderCluster();
     renderChars();
+  }
+
+  /* ---------------- 人工过图 ---------------- */
+
+  /**
+   * 逐镜缩略图 + 点一下标废图。
+   *
+   * 交互设计取舍：
+   *   · 用缩略图网格而不是表格 —— 判断画面好坏必须看图，表格里只看数字没用
+   *   · 单击就切换标记，不做二次确认 —— 过图是高频动作，
+   *     每次弹确认框会让人放弃使用；标错了再点一下就能取消
+   *   · 备注用 title（悬停提示）不弹输入框，避免打断过图节奏。
+   *     想要备注可以在浏览器里点开大图后自己记，或者后续再加
+   */
+  function renderManual() {
+    if (!state.name) {
+      mount(manualBox, [
+        el('h2', {}, '人工过图'),
+        el('p', { class: 'muted' }, '先选项目'),
+      ]);
+      return;
+    }
+
+    const all = state.shots;
+    const badCount = all.filter((s) => state.bad.has(s.index)).length;
+    const list = state.onlyBad ? all.filter((s) => state.bad.has(s.index)) : all;
+
+    const head = el('div', {
+      style: { display: 'flex', alignItems: 'center', gap: '12px',
+               flexWrap: 'wrap', marginBottom: '10px' },
+    }, [
+      el('h2', { style: { margin: '0' } },
+        '人工过图（' + all.length + ' 镜，标记 ' + badCount + ' 张）'),
+      el('button', {
+        class: state.onlyBad ? '' : 'ghost',
+        onclick: () => { state.onlyBad = !state.onlyBad; renderManual(); },
+      }, state.onlyBad ? '看全部' : '只看废图'),
+      el('button', {
+        class: 'ghost',
+        onclick: clearMarks,
+      }, '清空标记'),
+      el('button', {
+        onclick: retryBad,
+      }, '重跑废图' + (badCount ? '（' + badCount + '）' : '')),
+    ]);
+
+    const hint = el('p', { class: 'muted', style: { fontSize: '12px' } },
+      '点图标记/取消。自动检查抓不到「双脸、涂抹块、发色漂移」这类问题，'
+      + '这些只能人眼看。标完后重跑任务只会补被标的镜，不用整集重来。');
+
+    if (!list.length) {
+      mount(manualBox, [
+        head, hint,
+        el('p', { class: 'muted' },
+          all.length ? '没有废图标记。' : '这一集还没有出图。'),
+      ]);
+      return;
+    }
+
+    const grid = el('div', {
+      style: { display: 'grid', gap: '10px', marginTop: '10px',
+               gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))' },
+    }, list.map(thumbCell));
+
+    mount(manualBox, [head, hint, grid]);
+  }
+
+  function thumbCell(s) {
+    const isBad = state.bad.has(s.index);
+    const reason = state.badReasons[s.index] || '';
+
+    // 缩略图走 /thumb（后端已按尺寸缓存），否则 40 张原图会拖死页面
+    const img = s.hasStill
+      ? el('img', {
+        src: '/thumb/' + encodeURIComponent(s.still),
+        alt: '镜' + s.index,
+        loading: 'lazy',
+        style: { width: '100%', display: 'block',
+                 borderRadius: '4px', aspectRatio: '3/4',
+                 objectFit: 'cover' },
+      })
+      : el('div', {
+        style: { width: '100%', aspectRatio: '3/4', display: 'grid',
+                 placeItems: 'center', background: 'var(--panel2)',
+                 borderRadius: '4px', color: 'var(--dim)',
+                 fontSize: '12px' },
+      }, '无图');
+
+    const cell = el('div', {
+      title: reason ? ('备注：' + reason) : (s.scene || ''),
+      onclick: () => toggleShot(s.index),
+      style: {
+        cursor: 'pointer',
+        padding: '6px',
+        borderRadius: '6px',
+        // 废图用红框 + 降透明度，一眼能扫出来
+        border: isBad ? '2px solid var(--err)' : '2px solid transparent',
+        opacity: isBad ? '0.55' : '1',
+        background: isBad ? 'rgba(220,60,60,.08)' : 'transparent',
+        transition: 'all .12s',
+      },
+    }, [
+      img,
+      el('div', {
+        style: { fontSize: '11px', marginTop: '4px',
+                 display: 'flex', justifyContent: 'space-between',
+                 gap: '4px' },
+      }, [
+        el('span', {}, '镜' + String(s.index).padStart(2, '0')
+          + (s.shot_type ? ' · ' + s.shot_type : '')),
+        el('span', { style: { color: isBad ? 'var(--err)' : 'var(--dim)' } },
+          isBad ? '废' : ''),
+      ]),
+    ]);
+
+    return cell;
+  }
+
+  async function toggleShot(shot) {
+    const wasBad = state.bad.has(shot);
+    // 先本地改，让点击立刻有反馈；失败再回滚
+    if (wasBad) state.bad.delete(shot); else state.bad.add(shot);
+    renderManual();
+
+    try {
+      const r = await Review.toggle(state.name, state.chapter, shot,
+        { reason: wasBad ? '' : '人工标记' });
+      if (r && Array.isArray(r.items)) {
+        state.bad = new Set(r.items.map((x) => Number(x.shot)));
+        state.badReasons = {};
+        for (const it of r.items) {
+          if (it.reason) state.badReasons[Number(it.shot)] = it.reason;
+        }
+      }
+      renderManual();
+    } catch (e) {
+      // 回滚
+      if (wasBad) state.bad.add(shot); else state.bad.delete(shot);
+      renderManual();
+      toast('标记失败：' + e.message);
+    }
+  }
+
+  /**
+   * 把标成废图的镜重跑一遍。
+   *
+   * 为什么要有这一步：
+   *   标了不重跑等于没标。而整集重跑（40 镜）要几十块，
+   *   只重跑被标的 3~5 镜花不到 1 块，这才是标记的价值。
+   *
+   * only_bad: true 是关键 —— 不加的话会把「失败的/降级的」也一起重跑，
+   * 可能白花一笔钱。这里只针对人工标的废图。
+   */
+  async function retryBad() {
+    const n = state.bad.size;
+    if (!n) {
+      toast('还没有标记废图');
+      return;
+    }
+    if (!confirm('重跑 ' + n + ' 个被标记的镜？\n'
+      + '只重跑这几镜，不会动其他镜头。')) {
+      return;
+    }
+    try {
+      const r = await Projects.retry(state.name, state.chapter, { only_bad: true });
+      toast('已提交重跑：' + ((r && r.reset_bad) || 0) + ' 镜');
+      state.bad = new Set();
+      state.badReasons = {};
+      renderManual();
+    } catch (e) {
+      toast('重跑失败：' + e.message);
+    }
+  }
+
+  async function clearMarks() {
+    const n = state.bad.size;
+    if (!n) {
+      toast('还没有标记');
+      return;
+    }
+    // 把数量提前存下来：清空后 state.bad.size 就是 0 了，
+    // 直接拼进提示会显示「已清空 0 个」
+    try {
+      await Review.clear(state.name, state.chapter);
+      state.bad = new Set();
+      state.badReasons = {};
+      renderManual();
+      toast('已清空 ' + n + ' 个标记');
+    } catch (e) {
+      toast('清空失败：' + e.message);
+    }
   }
 
   /* ---------------- 概览 ---------------- */
