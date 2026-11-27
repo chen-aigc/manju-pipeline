@@ -87,7 +87,13 @@ projects/*/snapshots/
 projects/*/trash/
 
 # ---- 素材资源（体积大）----
-assets/
+# 但不能一刀切：assets 里有 ComfyUI 工作流 json，
+# 这是「本地出图」能跑的前提（generate_one 会去读它）。
+# 克隆下来没有这个文件 → IMAGE_PROVIDER=comfyui 直接报错。
+# 所以只放行工作流，其余模型/大图继续忽略。
+assets/*
+!assets/workflow_api.json
+!assets/workflow_ipadapter.json
 共享素材/
 字幕输出/
 成片交付/
@@ -356,3 +362,37 @@ tools/验*.py
 !src/manju/web/static/*.ico
 !docs/**/*.png
 !docs/**/*.jpg
+
+# ---- 模型目录（AI 权重，2 GB，绝不提交）----
+# models/ 由脚本首次运行时自动下载，仓库里不该存权重
+models/
+
+# ---- 前端依赖（npm 装的，运行不需要）----
+node_modules/
+
+# ---- 测试覆盖率产物（每次跑测试都会变）----
+.coverage
+coverage.json
+.pytest_cache/
+htmlcov/
+_pt.xml
+
+# ---- 大体积样本目录（成片预览、干净样本等）----
+projects/*/干净样本_*/
+projects/*/sample*/
+
+# ---- 一次性临时日志 ----
+*.log.err
+
+# ---- 测试残留项目（自动化测试跑出来的，不是真实项目）----
+projects/列表测试/
+projects/异常测试/
+projects/测试项目/
+projects/测试*/
+projects/__*/
+
+# ---- 项目的运行数据（每次跑任务都会变，不该进版本库）----
+projects/*/chapter_*/cluster_audit.json
+projects/*/chapter_*/report.xlsx
+projects/*/chapter_*/manual_todo/
+projects/*/chapter_*/*.xlsx
