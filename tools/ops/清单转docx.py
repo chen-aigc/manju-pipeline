@@ -28,8 +28,21 @@ from docx.shared import Pt, RGBColor
 sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = Path(r"D:\deepseek文件区\求职材料")
-MD = ROOT / "08_管线功能清单.md"
-DOCX = ROOT / "08_管线功能清单.docx"
+
+# 2026-11-28 改成通用转换器：
+#   不带参数 → 还是转 08 清单（保持原来的用法不变）
+#   带参数   → python md转docx.py <源.md> [输出.docx]
+# 这样 09 效率对比这类新文档不用再复制一份脚本。
+_args = [a for a in sys.argv[1:] if not a.startswith("--")]
+if len(_args) >= 1:
+    MD = Path(_args[0])
+    if not MD.is_absolute():
+        MD = ROOT / MD
+    DOCX = (Path(_args[1]) if len(_args) >= 2
+            else MD.with_suffix(".docx"))
+else:
+    MD = ROOT / "08_管线功能清单.md"
+    DOCX = ROOT / "08_管线功能清单.docx"
 
 CN_FONT = "微软雅黑"
 MONO_FONT = "Consolas"
@@ -157,10 +170,19 @@ def main():
 
     doc = Document()
     sec = doc.sections[0]
-    sec.top_margin = Pt(42)
-    sec.bottom_margin = Pt(42)
-    sec.left_margin = Pt(48)
-    sec.right_margin = Pt(48)
+    # --compact：给「一页纸」这类短文档用，收紧边距把内容压进一页。
+    # 长文档（08 清单那种 8 页的）不用它，保持原来的宽松排版。
+    compact = "--compact" in sys.argv
+    if compact:
+        sec.top_margin = Pt(28)
+        sec.bottom_margin = Pt(28)
+        sec.left_margin = Pt(34)
+        sec.right_margin = Pt(34)
+    else:
+        sec.top_margin = Pt(42)
+        sec.bottom_margin = Pt(42)
+        sec.left_margin = Pt(48)
+        sec.right_margin = Pt(48)
 
     style = doc.styles["Normal"]
     style.font.name = CN_FONT
@@ -252,6 +274,30 @@ def main():
         # 普通段落（去掉行内 ** **）
         add_para(doc, clean_inline(stripped))
         i += 1
+
+    # --compact 后处理：整体缩小字号和段间距，把短文档压进一页。
+    #
+    # 为什么不在排版函数里统一改：
+    #   排版函数被 08 清单（8 页）也在用，改它的默认值会影响已定稿的文档。
+    #   这里只在 --compact 时对成品做一次缩放，风险最小。
+    if compact:
+        def _shrink(par):
+            for r in par.runs:
+                if r.font.size is not None:
+                    r.font.size = Pt(max(7.5, r.font.size.pt * 0.86))
+            pf = par.paragraph_format
+            for attr in ("space_before", "space_after"):
+                v = getattr(pf, attr, None)
+                if v is not None:
+                    setattr(pf, attr, Pt(max(0.0, v.pt * 0.55)))
+
+        for par in doc.paragraphs:
+            _shrink(par)
+        for tb in doc.tables:
+            for row in tb.rows:
+                for cell in row.cells:
+                    for par in cell.paragraphs:
+                        _shrink(par)
 
     doc.save(str(DOCX))
     print("  已生成: %s" % DOCX)
