@@ -14,3 +14,15 @@ faster-whisper>=1.0,<2.0
 # 如果只用云端 API（火山方舟 Seedream 等），不需要这些
 # torch>=2.0
 # torchvision>=0.15
+
+# ---- 开发 / 测试（不是用软件的人需要的）----
+#
+# 2026-11-27 补：requirements.txt 是「跑起来需要的」，不含 pytest。
+# 全新机器装完 main requirements 后跑 `pytest tests/` 会报
+# `No module named pytest`。想跑测试就装下面这组。
+#
+# 实测：Python 3.14 + 这套依赖，490 个测试全过（148 秒）。
+pytest>=8.0
+pytest-timeout>=2.3
+# 静态检查（CI 里跑的那个）
+ruff>=0.6

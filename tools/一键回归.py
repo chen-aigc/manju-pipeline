@@ -1,0 +1,192 @@
+# -*- coding: utf-8 -*-
+"""一键回归：把所有能自动跑的验证脚本过一遍。
+
+分三类：
+    A. 静态检查（不依赖服务）——编译、导入、用法统计
+    B. 接口检查（需要服务在跑）——安全测试、健康检查
+    C. 功能检查（会花几毛钱或几秒）——狼人杀、成本格式化
+
+不跑那些会真的出图/出视频的（太慢且费钱），它们属于人工验证。
+"""
+import ast
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8")
+
+ROOT = Path(r"D:\deepseek文件区\manju")
+PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
+SRC = ROOT / "src"
+BASE = "http://127.0.0.1:8501"
+
+results = []
+
+
+def run(name, cmd, cwd=None, timeout=180, env_extra=None):
+    import os
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONPATH"] = str(SRC)
+    if env_extra:
+        env.update(env_extra)
+    t0 = time.time()
+    try:
+        p = subprocess.run(cmd, cwd=str(cwd or ROOT), capture_output=True,
+                           text=True, timeout=timeout, env=env,
+                           encoding="utf-8", errors="replace")
+        ok = p.returncode == 0
+        out = (p.stdout or "") + (p.stderr or "")
+    except subprocess.TimeoutExpired:
+        ok = False
+        out = "超时"
+    except Exception as e:  # noqa: BLE001
+        ok = False
+        out = str(e)
+    dt = time.time() - t0
+    results.append((name, ok, dt, out))
+    print("  %s %-34s %5.1fs %s"
+          % ("✅" if ok else "❌", name, dt, "" if ok else out.strip()[:80]))
+    return ok, out
+
+
+print("=" * 74)
+print("A. 静态检查")
+print("=" * 74)
+
+# A1: 全部编译
+bad = []
+for f in SRC.rglob("*.py"):
+    if "__pycache__" in str(f):
+        continue
+    try:
+        ast.parse(f.read_text(encoding="utf-8-sig"))
+    except SyntaxError as e:
+        bad.append((f.name, e))
+results.append(("全量 AST 解析", not bad, 0.0,
+                "\n".join("%s: %s" % b for b in bad)))
+print("  %s %-34s        %s"
+      % ("✅" if not bad else "❌", "全量 AST 解析",
+         "" if not bad else bad[:3]))
+
+# A2: 导入主模块
+run("导入 server", [PY, "-c",
+                   "from manju.web import server; print(len(server.app.routes))"])
+
+# A3: 前端 import 检查
+run("前端 import 一致性", [PY, "-X", "utf8", "tools/ops/检查前端import.py"])
+
+# A4: 前端 JS 语法
+js_dir = SRC / "manju" / "web" / "static" / "app" / "js"
+node_bad = []
+for f in js_dir.rglob("*.js"):
+    p = subprocess.run(["node", "--check", str(f)],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        node_bad.append(f.name)
+results.append(("前端 JS 语法", not node_bad, 0.0,
+                "\n".join(node_bad)))
+print("  %s %-34s        %s"
+      % ("✅" if not node_bad else "❌", "前端 JS 语法",
+         "" if not node_bad else node_bad))
+
+print()
+print("=" * 74)
+print("B. 接口检查（需要服务在 http://127.0.0.1:8501）")
+print("=" * 74)
+
+# 服务是否在
+alive = False
+try:
+    urllib.request.urlopen(BASE + "/api/health", timeout=5)
+    alive = True
+except Exception:  # noqa: BLE001
+    pass
+
+if not alive:
+    print("  ⚠️ 服务没在跑，跳过接口检查")
+else:
+    for path in ("/api/health", "/api/stats", "/api/projects",
+                 "/api/spend", "/api/settings", "/api/plugins",
+                 "/api/resources", "/api/trash", "/api/usage/schema"
+                 if False else "/api/capabilities"):
+        try:
+            r = urllib.request.urlopen(BASE + path, timeout=20)
+            ok = r.status == 200
+            body = r.read()
+            print("  %s %-34s HTTP %d  %.1f KB"
+                  % ("✅" if ok else "❌", path, r.status, len(body) / 1024))
+            results.append((path, ok, 0.0, ""))
+        except Exception as e:  # noqa: BLE001
+            print("  ❌ %-34s %s" % (path, str(e)[:60]))
+            results.append((path, False, 0.0, str(e)))
+
+    # 安全测试
+    run("安全测试（7 类漏洞）", [PY, "-X", "utf8", "tools/ops/安全测试.py"],
+        timeout=300)
+
+print()
+print("=" * 74)
+print("C. 功能检查")
+print("=" * 74)
+
+# C1: 成本格式化（最容易因为格式化改动出错的地方）
+code = """
+from manju.core.cost import fmt_yuan
+cases = [(0,'0.0000'), (2000,'0.2000'), (40200,'4.0200'), (225,'0.0225'), (None,'未知')]
+bad = []
+for si, want in cases:
+    got = fmt_yuan(si)
+    if got != want:
+        bad.append('%r -> %r want %r' % (si, got, want))
+print('FAIL:' + ';'.join(bad) if bad else 'OK')
+raise SystemExit(1 if bad else 0)
+"""
+run("成本格式化 5 用例", [PY, "-c", code])
+
+# C2: 原子写 + 锁
+code2 = """
+from manju.core import atomic
+from manju.core.lock import ProjectLock
+import tempfile
+from pathlib import Path
+d = Path(tempfile.mkdtemp()); p = d/'x.json'
+atomic.atomic_write_text(p, 'ok')
+assert p.read_text() == 'ok'
+lk = ProjectLock('测试项目')
+assert repr(lk)
+print('OK')
+"""
+run("原子写 + 锁", [PY, "-c", code2])
+
+# C3: 狼人杀一局
+run("狼人杀跑一局", [PY, "-X", "utf8", "-m", "manju.core.game.cli",
+                    "--games", "1"], timeout=300)
+
+# C4: LLM 真实调用
+code4 = """
+from manju import llm
+msgs = [{'role': 'user', 'content': '只回复两个字：收到'}]
+data, usage = llm.chat(msgs, max_tokens=50, json_mode=False)
+print('OK', str(data)[:20], usage.get('total_tokens'))
+"""
+run("真实 LLM 调用", [PY, "-c", code4], timeout=120)
+
+print()
+print("=" * 74)
+print("汇总")
+print("=" * 74)
+ok_n = sum(1 for r in results if r[1])
+print("  通过 %d / %d" % (ok_n, len(results)))
+if ok_n < len(results):
+    print()
+    print("  失败项：")
+    for name, ok, dt, out in results:
+        if not ok:
+            print("    ❌ %s" % name)
+            if out:
+                print("       %s" % out.strip()[:200])
+
+sys.exit(0 if ok_n == len(results) else 1)

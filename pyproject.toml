@@ -1,0 +1,158 @@
+# ============================================================
+# 漫剧工厂（manju）项目定义
+#
+# 之前只有 requirements.txt，没有 pyproject.toml —— 面试时会被问
+# 「依赖和项目元信息怎么管理的」。这个文件就是为了回答那个问题：
+#   · 项目是什么、版本、作者
+#   · 依赖（从 requirements.txt 同步）
+#   · 用什么工具检查代码（ruff / pytest）
+# ============================================================
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "manju"
+version = "2.0.0"
+description = "AI 漫剧生产管线：剧本 → 出图 → 视频 → 配音 → 成片"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "manju" }]
+keywords = ["ai", "video", "pipeline", "manju", "aigc"]
+
+# 运行依赖（和 requirements.txt 保持一致）
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.27",
+    "pydantic>=2.5",
+    "httpx>=0.26",
+    "Pillow>=10.0",
+    "numpy>=1.26",
+    "openpyxl>=3.1",
+    "python-docx>=1.1",
+    "imageio-ffmpeg>=0.5",
+    "edge-tts>=6.1",
+]
+
+[project.optional-dependencies]
+# 开发用（跑 lint 和测试）
+dev = [
+    "ruff>=0.6",
+    "pytest>=8.0",
+    "pytest-timeout>=2.3",
+]
+# 可选能力（本地出图 / 人脸 / 3D）
+extra = [
+    "torch",
+    "insightface",
+    "opencv-python",
+    "comfyui",
+]
+
+# ============================================================
+# 工具配置
+# ============================================================
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = ["_archive", "_backup", "dist", "node_modules"]
+
+[tool.ruff.lint]
+select = ["F", "E9", "B", "RUF"]
+ignore = [
+    # ---- 中文项目的必然产物 ----
+    "RUF001",  # 字符串里的全角字符
+    "RUF002",  # docstring 里的全角字符
+    "RUF003",  # 注释里的全角字符
+
+    # ---- 有意的写法 ----
+    "B008",     # 默认参数调 Body()/File()：FastAPI 标准写法
+    "RUF012",   # 类属性可变默认值：项目里这些是只读常量
+
+    # ---- 已判定不改 ----
+    "F601",     # 字典重复键：已在代码里加注释说明
+    "RUF100",   # 多余的 noqa
+
+    # ---- 风格类 ----
+    "SIM105", "SIM102", "SIM108", "SIM110", "SIM114", "SIM117",
+    "B904", "B007", "B905",
+    "RUF005", "RUF013", "RUF046", "RUF059",
+    "PIE810", "RUF021", "RUF022", "RUF010", "F541", "E501",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tools/**" = ["T201", "T203"]
+
+[tool.pytest.ini_options]
+# 标准 pytest 结构：tests/ 目录下 test_*.py
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+# 单个测试最多跑 5 分钟（有好几个会真起服务）
+timeout = 300
+# 显示简短失败信息
+addopts = "-q --tb=short"
+
+# ============================================================
+# 说明
+# ============================================================
+#
+# 为什么还留着 ruff.toml？
+#   历史原因。新的 pyproject.toml 里的 [tool.ruff] 优先级更高，
+#   ruff 会先读 pyproject.toml，所以 ruff.toml 实际上已经不生效了。
+#   留着是为了不破坏已经习惯 `--config ruff.toml` 的旧命令。
+#
+# 为什么 tests/ 要单独建？
+#   原来 42 个测试脚本散在 tools/tests/ 里，都是「打印结果自己判断」，
+#   没有 assert、没有 pytest 结构。加个标准 tests/ 目录才能让
+#   `pytest` 一把跑起来，也才能在 CI 里用。
+
+# ============================================================
+# mypy 类型检查
+#
+# 现状：34K 行代码，类型注解覆盖率不高，直接开严格模式会报几千条。
+# 这里设成宽松模式：只检查 core / web，有注解的检查，没注解的放过。
+#
+# 目的不是「零错误」，是：
+#   1. 有个配置在，说明知道类型检查该怎么做
+#   2. 改核心模块时能发现明显的类型问题
+#   3. 以后可以逐步收紧
+# ============================================================
+
+[tool.mypy]
+python_version = "3.12"
+check_untyped_defs = false
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+ignore_missing_imports = true
+warn_return_any = false
+warn_unused_configs = true
+show_error_codes = true
+pretty = true
+# 只检查这两个目录（不查插件、工具、实验管线）
+files = ["src/manju/core", "src/manju/web"]
+exclude = [
+    "^src/manju/core/game/",
+    "^src/manju/core/face_memory\\.py",
+    "^src/manju/core/vector_mem\\.py",
+    "^src/manju/core/visual_memory\\.py",
+    "^src/manju/core/simhash\\.py",
+]
+
+[[tool.mypy.overrides]]
+module = [
+    "numpy.*",
+    "torch.*",
+    "cv2.*",
+    "insightface.*",
+    "PIL.*",
+    "openpyxl.*",
+    "docx.*",
+    "imageio_ffmpeg.*",
+    "edge_tts.*",
+]
+ignore_missing_imports = true

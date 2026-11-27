@@ -1,0 +1,57 @@
+# 构建时排除的目录
+#
+# 原则：代码和配置进镜像，数据不进。
+#
+# 为什么排除 projects/：
+#     那是成片、素材、状态文件，动辄几百 MB。
+#     进镜像会让镜像体积随项目增长，而且每次改数据都要重建镜像。
+#     运行时用 -v 挂载宿主目录。
+
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.git/
+.gitignore
+
+# 项目数据（运行时挂载）
+projects/
+output/
+logs/
+snapshots/
+
+# 模型（运行时挂载，约 900MB）
+models/
+
+# 实验产物
+_archive/
+
+# 密钥——绝对禁止打进镜像
+.env
+*.key
+*.pem
+
+# 媒体文件
+*.mp4
+*.mp3
+*.wav
+*.jpg
+*.jpeg
+*.webp
+
+# 文档和作品集（镜像里不需要）
+docs/
+作品集/
+*.md
+!README.md
+
+# 临时文件
+*.log
+*.tmp
+*.bak
+Thumbs.db
+desktop.ini
+
+# 前端重构时留下的历史备份（index.html.bak_20261124_xxx 这种），不进镜像
+*.bak*
