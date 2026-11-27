@@ -396,3 +396,9 @@ projects/*/chapter_*/cluster_audit.json
 projects/*/chapter_*/report.xlsx
 projects/*/chapter_*/manual_todo/
 projects/*/chapter_*/*.xlsx
+
+# ---- 本地启动日志（Start-Process 重定向出来的）----
+_serve.log
+_serve.err
+_comfyui*.log
+_comfyui*.log.err
