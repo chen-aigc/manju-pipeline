@@ -1,0 +1,240 @@
+/**
+ * 接口层：所有对后端的请求都从这里走。
+ *
+ * 为什么集中：
+ *   旧前端 index.html 里有 55 处裸 fetch，每处自己拼 header、自己处理错误，
+ *   认证头漏加过一次，报错格式也各不相同。集中之后只有这一处需要改。
+ */
+
+const TOKEN_KEY = 'manju_token';
+
+// 从 localStorage 取登录 token（隐私模式下返回空串）。
+export function getToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+// 存/删登录 token。传空值等于登出。
+export function setToken(t) {
+  try {
+    if (t) localStorage.setItem(TOKEN_KEY, t);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch (e) { /* 隐私模式下 localStorage 不可用，忽略 */ }
+}
+
+// 组请求头：默认 JSON，有 token 就带上 Authorization。
+export function authHeaders(extra) {
+  const h = Object.assign({ 'Content-Type': 'application/json' }, extra || {});
+  const t = getToken();
+  if (t) h['Authorization'] = 'Bearer ' + t;
+  return h;
+}
+
+/**
+ * 统一请求。
+ *
+ * 返回 JSON；失败时抛错，错误信息优先取后端返回的 detail。
+ */
+export async function api(url, opt) {
+  const o = Object.assign({}, opt || {});
+  o.headers = authHeaders(o.headers);
+
+  let r;
+  try {
+    r = await fetch(url, o);
+  } catch (e) {
+    throw new Error('网络错误：' + e.message);
+  }
+
+  if (!r.ok) {
+    let msg = String(r.status);
+    try {
+      const j = await r.json();
+      msg = j.detail || JSON.stringify(j);
+    } catch (e) {
+      // 非 JSON 错误体，用状态码
+    }
+    throw new Error(msg);
+  }
+
+  // 204 或空响应
+  const text = await r.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    return text;
+  }
+}
+
+export const get = (url) => api(url);
+export const post = (url, body) => api(url, {
+  method: 'POST',
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+/* ---------------- 常用接口（按资源分组） ---------------- */
+
+export const Projects = {
+  list: () => get('/api/projects'),
+  detail: (name) => get('/api/projects/' + encodeURIComponent(name)),
+};
+
+export const Health = {
+  status: () => get('/api/health'),
+};
+
+export const Stats = {
+  summary: () => get('/api/stats'),
+};
+
+export const Auth = {
+  status: () => get('/api/auth/status'),
+  login: (username, password) =>
+    post('/api/auth/login', { username, password }),
+  logout: () => post('/api/auth/logout'),
+  // 开关鉴权。注意这个接口本身需要 user.write 权限 ——
+  // 鉴权关闭时中间件把所有人当 admin，所以关着也能开；
+  // 但一旦开启，就只有管理员能再关掉。
+  setEnabled: (on) => post('/api/auth/enabled', { enabled: !!on }),
+};
+
+export const Jobs = {
+  list: (limit) => get('/api/jobs' + (limit ? '?limit=' + limit : '')),
+  detail: (id) => get('/api/jobs/' + encodeURIComponent(id)),
+  queue: () => get('/api/jobs/queue'),
+  progressAll: () => get('/api/progress/all'),
+  progress: (id, full) =>
+    get('/api/jobs/' + encodeURIComponent(id) + '/progress'
+      + (full ? '?full=true' : '')),
+  cancel: (id) => post('/api/jobs/' + encodeURIComponent(id) + '/cancel'),
+  setPriority: (id, priority) =>
+    post('/api/jobs/' + encodeURIComponent(id) + '/priority', { priority }),
+  setConcurrency: (n) => post('/api/jobs/concurrency', { max_concurrent: n }),
+  submit: (body) => post('/api/jobs', body),
+};
+
+export const Logs = {
+  /** 跨集汇总日志 */
+  project: (name, limit) =>
+    get('/api/logs/' + encodeURIComponent(name)
+      + (limit ? '?limit=' + limit : '')),
+  /** 单集日志 */
+  chapter: (name, chapter, limit) =>
+    get('/api/projects/' + encodeURIComponent(name) + '/' + chapter + '/logs'
+      + (limit ? '?limit=' + limit : '')),
+};
+
+export const ProjectInfo = {
+  detail: (name) => get('/api/projects/' + encodeURIComponent(name)),
+};
+
+export const Chapter = {
+  projects: () => get('/api/projects'),
+  detail: (name, chapter) =>
+    get('/api/projects/' + encodeURIComponent(name) + '/' + chapter),
+};
+
+export const Spend = {
+  summary: () => get('/api/spend'),
+};
+
+export const Usage = {
+  list: () => get('/api/usage'),
+  reportStatus: () => get('/api/usage/report/status'),
+  report: (records) => post('/api/usage/report', { records }),
+};
+
+export const Gpu = {
+  status: () => get('/api/gpu'),
+};
+
+export const Alerts = {
+  list: () => get('/api/alerts'),
+  ack: (id) => post('/api/alerts/' + encodeURIComponent(id) + '/ack'),
+};
+
+export const Resources = {
+  list: () => get('/api/resources'),
+  policy: () => get('/api/resources/policy'),
+  cleanup: (body) => post('/api/resources/cleanup', body),
+};
+
+export const Trash = {
+  list: () => get('/api/trash'),
+  purgeExpired: () => post('/api/trash/purge-expired'),
+};
+
+export const Snapshots = {
+  list: (name) => get('/api/snapshots/' + encodeURIComponent(name)),
+};
+
+export const Settings = {
+  get: () => get('/api/settings'),
+  save: (values) => post('/api/settings', values),
+};
+
+export const Style = {
+  get: () => get('/api/style'),
+  setPreset: (preset) => post('/api/style', { preset }),
+  setSuffix: (suffix) => post('/api/style', { suffix }),
+};
+
+export const Plugins = {
+  list: () => get('/api/plugins'),
+  capabilities: () => get('/api/capabilities'),
+};
+
+export const Memory = {
+  get: (name) => get('/api/memory/' + encodeURIComponent(name)),
+  update: (name, payload) =>
+    post('/api/memory/' + encodeURIComponent(name), payload),
+};
+
+export const Versions = {
+  get: (name, chapter) =>
+    get('/api/versions/' + encodeURIComponent(name) + '/' + chapter),
+};
+
+export const Assets = {
+  get: (name, chapter) =>
+    get('/api/assets/' + encodeURIComponent(name) + '/' + chapter),
+  detail: (name, chapter, shotId) =>
+    get('/api/assets/' + encodeURIComponent(name) + '/' + chapter
+      + '/' + encodeURIComponent(shotId)),
+  replace: (name, chapter, shotId, variantIndex) =>
+    post('/api/assets/' + encodeURIComponent(name) + '/' + chapter
+      + '/' + encodeURIComponent(shotId) + '/replace',
+    { variant: variantIndex }),
+  restore: (name, chapter, shotId) =>
+    post('/api/assets/' + encodeURIComponent(name) + '/' + chapter
+      + '/' + encodeURIComponent(shotId) + '/restore'),
+};
+
+export const Story = {
+  get: (name, chapter) =>
+    get('/api/projects/' + encodeURIComponent(name) + '/' + chapter + '/story'),
+};
+
+export const Users = {
+  list: () => get('/api/users'),
+};
+
+export const ThreeD = {
+  scenes: () => get('/api/3d/scenes'),
+  render: (body) => post('/api/3d/render', body),
+};
+
+export const Radio = {
+  providers: () => get('/api/radio/providers'),
+  schema: () => get('/api/radio/schema'),
+  render: (body) => post('/api/radio/render', body),
+};
+
+export const Audit = {
+  chapter: (name, chapter) =>
+    get('/api/audit/' + encodeURIComponent(name) + '/' + chapter),
+};
