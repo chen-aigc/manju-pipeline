@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>漫剧工厂 · 新版</title>
+
+<!-- favicon 和页面里的 logo 用同一套图形，保证视觉一致 -->
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2316a34a'/><path d='M11 9v14l11-7z' fill='white'/></svg>">
+
+<link rel="stylesheet" href="/static/app/css/base.css">
+<link rel="stylesheet" href="/static/app/css/layout.css">
+<link rel="stylesheet" href="/static/app/css/components.css">
+<link rel="stylesheet" href="/static/app/css/responsive.css">
+</head>
+<body>
+
+<header>
+  <!-- 图标：圆角方块 + 播放三角。用内联 SVG 而不是 emoji，
+       emoji 在 Windows / macOS / 安卓上长得都不一样，而且颜色不好控。 -->
+  <svg class="brand-icon" width="28" height="28" viewBox="0 0 32 32"
+       aria-hidden="true">
+    <defs>
+      <linearGradient id="bi" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#16a34a"/>
+        <stop offset="1" stop-color="#0ea5e9"/>
+      </linearGradient>
+    </defs>
+    <rect width="32" height="32" rx="8" fill="url(#bi)"/>
+    <path d="M12 9.5v13l10.5-6.5z" fill="#fff"/>
+  </svg>
+  <h1>漫剧工厂</h1>
+  <span class="muted" style="font-size:12px">v2</span>
+  <nav id="nav"></nav>
+</header>
+
+<div class="wrap">
+  <div id="view"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module" src="/static/app/js/main.js"></script>
+</body>
+</html>

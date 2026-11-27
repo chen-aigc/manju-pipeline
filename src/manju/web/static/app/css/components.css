@@ -1,0 +1,355 @@
+/* 组件：按钮 / 表单 / 表格 / toast / 各类业务块 */
+
+label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 5px; }
+
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--blue); }
+
+textarea { resize: vertical; min-height: 70px; }
+
+button.primary { background: var(--accent); color: #06210c; border: none;
+                   padding: 10px 22px; border-radius: 6px; font-size: 14px;
+                   font-weight: 600; cursor: pointer; }
+
+button.primary:disabled { opacity: .5; cursor: not-allowed; }
+
+button.ghost { background: transparent; color: var(--dim);
+                 border: 1px solid var(--line); padding: 7px 14px;
+                 border-radius: 6px; cursor: pointer; font-size: 13px; }
+
+button.ghost:hover { color: var(--text); border-color: var(--dim); }
+
+.muted { color: var(--dim); font-size: 12px; }
+
+.proj { display: flex; align-items: center; gap: 12px;
+          padding: 12px 14px; border: 1px solid var(--line);
+          border-radius: 8px; margin-bottom: 10px; cursor: pointer; }
+
+.proj:hover { border-color: var(--blue); background: var(--panel2); }
+
+.proj .name { font-weight: 600; }
+
+.proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+               gap: 14px; }
+
+.pcard { border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+           background: var(--panel2); cursor: pointer; transition: .15s; }
+
+.pcard:hover { border-color: var(--blue); transform: translateY(-2px);
+                 box-shadow: 0 6px 18px rgba(16,24,40,.10); }
+
+.pcover { height: 130px; background-size: cover; background-position: center 20%;
+            position: relative; background-color: var(--line); }
+
+.pcover .badge { position: absolute; top: 8px; right: 8px; font-size: 11px;
+                   background: rgba(0,0,0,.6); color: #fff;
+                   padding: 2px 8px; border-radius: 10px; }
+
+.pmenu-btn { position: absolute; top: 6px; left: 8px; width: 26px; height: 26px;
+               border-radius: 6px; border: none; cursor: pointer;
+               background: rgba(0,0,0,.55); color: #fff; font-size: 16px;
+               line-height: 1; padding: 0; }
+
+.pmenu-btn:hover { background: rgba(0,0,0,.8); }
+
+.pmenu { position: absolute; z-index: 80; min-width: 150px;
+           background: var(--panel); border: 1px solid var(--line);
+           border-radius: 8px; box-shadow: 0 8px 24px rgba(16,24,40,.18);
+           padding: 6px; font-size: 13px; }
+
+.pmenu div { padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+
+.pmenu div:hover { background: var(--panel2); }
+
+.pmenu div.danger { color: var(--err); }
+
+.mini-form { background: var(--panel2); border: 1px dashed var(--line);
+               border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+
+.del-char, .del-prop { background: none; border: none; cursor: pointer;
+                         color: var(--dim); font-size: 14px; padding: 2px 6px;
+                         border-radius: 4px; }
+
+.del-char:hover, .del-prop:hover { color: var(--err); background: #fee; }
+
+.pbody { padding: 12px 14px; }
+
+.pbody .pname { font-weight: 600; margin-bottom: 4px; }
+
+.pbody .pmeta { font-size: 12px; color: var(--dim); margin-bottom: 10px; }
+
+.pchips { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.tpl { font-size: 12px; padding: 5px 12px; }
+
+.tier-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+
+.tier { text-align: left; padding: 12px 14px; border-radius: 9px;
+          border: 1px solid var(--line); background: var(--panel2);
+          cursor: pointer; transition: .15s; }
+
+.tier b { display: block; font-size: 14px; margin-bottom: 3px; }
+
+.tier span { font-size: 12px; color: var(--dim); }
+
+.tier:hover { border-color: var(--blue); }
+
+.tier.on { border-color: var(--accent); background: #eefaf1;
+             box-shadow: 0 0 0 1px var(--accent) inset; }
+
+.tier.on b { color: var(--accent); }
+
+.est-line { display: flex; align-items: baseline; gap: 10px;
+              padding: 7px 0; border-bottom: 1px dashed var(--line);
+              font-size: 13px; }
+
+.est-line:last-of-type { border-bottom: none; }
+
+.est-line .lbl { flex: 0 0 90px; }
+
+.est-line .det { flex: 1; color: var(--dim); font-size: 12px; }
+
+.est-line .val { flex: 0 0 90px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.est-total { display: flex; align-items: baseline; gap: 10px;
+               margin-top: 12px; padding-top: 12px;
+               border-top: 2px solid var(--line); }
+
+.est-total .big { font-size: 26px; font-weight: 600; color: var(--accent); }
+
+.est-total .sub { color: var(--dim); font-size: 12px; }
+
+.shot-box { display: flex; align-items: center; gap: 8px; }
+
+.shot-num { width: 72px; text-align: center; padding: 8px 6px; }
+
+.shot-range { flex: 1; padding: 0; height: 28px; min-width: 0; }
+
+.chip { font-size: 11px; padding: 2px 8px; border-radius: 10px;
+          background: var(--panel2); color: var(--dim); }
+
+.chip.ok { color: var(--accent); }
+
+.chip.warn { color: var(--warn); }
+
+.chip.err { color: var(--err); }
+
+.bar { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
+
+.bar > i { display: block; height: 100%; background: var(--accent);
+             width: 0; transition: width .4s ease; }
+
+.stages { display: flex; gap: 6px; margin: 14px 0; flex-wrap: wrap; }
+
+.stages span { font-size: 12px; padding: 4px 10px; border-radius: 6px;
+                 background: var(--panel2); color: var(--dim); }
+
+.stages span.done { color: var(--accent); }
+
+.stages span.now { color: var(--blue); border: 1px solid var(--blue); }
+
+.cell { position: relative; border: 1px solid var(--line); border-radius: 6px;
+          overflow: hidden; aspect-ratio: 9/16; background: var(--panel2);
+          cursor: pointer; }
+
+.cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.cell .no { position: absolute; top: 3px; left: 4px; font-size: 10px;
+              background: rgba(0,0,0,.6); padding: 0 4px; border-radius: 3px; }
+
+.cell .st { position: absolute; bottom: 3px; left: 4px; font-size: 10px;
+              padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.6); }
+
+.cell.ok .st { color: var(--accent); }
+
+.cell.degraded .st { color: var(--warn); }
+
+.cell.failed .st { color: var(--err); }
+
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px;
+       table-layout: auto; }
+
+/* 列多的时候允许横向滚动，别把后面的列裁掉。
+   实测 6 列的表格在 1100px 容器里，后 4 列会被 overflow:hidden 吃掉，
+   用户看不到也不知道可以滚。这里显式给一个最小宽度 + 滚动提示。 */
+.scroll-box { overflow: auto; }
+.scroll-box .tbl { min-width: max-content; }
+.tbl td, .tbl th { white-space: nowrap; }
+.tbl td.wrap, .tbl th.wrap { white-space: normal; }
+
+.tbl th, .tbl td { text-align: left; padding: 8px 10px;
+                     border-bottom: 1px solid var(--line); }
+
+.tbl th { color: var(--dim); font-weight: 500; font-size: 12px; }
+
+video { width: 100%; max-height: 520px; background: var(--video-bg);
+          border-radius: 8px; }
+
+.flex2 { display: flex; gap: 18px; min-width: 0; }
+
+/* min-width: 0 必须给到每一层 flex item。
+   实测坑：分镜改成横向滚动后，里层有一条 5000px 宽的内容，
+   .panel 没有 min-width:0 就被撑宽，进而把 .flex2 和 .wrap 一起撑破，
+   结果整个页面向左溢出——左边的视频被裁掉半边。 */
+.flex2 > .col { flex: 1; min-width: 0; min-height: 0; }
+
+.col.video-col { flex: 0 0 320px; }
+
+.hide { display: none !important; }
+
+.flex2 > .col.video-col-side { flex: 0 0 360px; }
+
+.video-box { height: 525px; aspect-ratio: 9 / 16; width: auto;
+               max-width: 100%; margin: 0 auto;
+               background: var(--video-bg); border-radius: 8px;
+               display: flex; align-items: center; justify-content: center;
+               overflow: hidden; }
+
+.video-box video { width: 100%; height: 100%; object-fit: contain;
+                     border-radius: 8px; display: block; }
+
+.cell { cursor: zoom-in; transition: transform .12s, border-color .12s; }
+
+.cell:hover { border-color: var(--blue); transform: scale(1.03); }
+
+.shotlist-row { cursor: zoom-in; }
+
+.empty-tip { padding: 40px 20px; text-align: center; color: var(--dim); }
+
+.empty-tip b { color: var(--text); display: block; margin-bottom: 6px;
+                 font-size: 15px; }
+
+.tbl thead th { position: sticky; top: 0; z-index: 2;
+                  background: var(--panel); }
+
+.stat { background: var(--panel2); border-radius: 8px; padding: 10px 8px;
+          text-align: center; }
+
+.stat b { display: block; font-size: 18px; line-height: 1.2; }
+
+.stat span { font-size: 11px; color: var(--dim); }
+
+.timeline { display: flex; height: 26px; border-radius: 5px;
+              overflow: hidden; margin-bottom: 14px;
+              border: 1px solid var(--line); }
+
+.timeline i { display: block; height: 100%; cursor: pointer;
+                transition: opacity .15s; }
+
+.timeline i:hover { opacity: .65; }
+
+.cell .type { position: absolute; top: 3px; right: 4px; font-size: 10px;
+                background: rgba(0,0,0,.55); color: #fff;
+                padding: 0 5px; border-radius: 3px; }
+
+.shotlist-row { display: flex; align-items: center; gap: 10px;
+                  padding: 8px 6px; border-bottom: 1px solid var(--line);
+                  font-size: 13px; cursor: pointer; }
+
+.shotlist-row:hover { background: var(--panel2); }
+
+.shotlist-row img { width: 40px; height: 56px; object-fit: cover;
+                      border-radius: 4px; background: var(--panel2); }
+
+.shotlist-row .no { width: 26px; font-weight: 600; color: var(--dim); }
+
+.shotlist-row .txt { flex: 1; min-width: 0; overflow: hidden;
+                       text-overflow: ellipsis; white-space: nowrap; }
+
+.shotlist-row .dur { color: var(--dim); font-size: 12px; width: 44px;
+                       text-align: right; }
+
+.set-row { display: flex; gap: 16px; align-items: flex-start;
+             padding: 14px 0; border-bottom: 1px solid var(--line); }
+
+.set-row:last-of-type { border-bottom: none; }
+
+.set-label { flex: 0 0 130px; }
+
+.set-label b { display: block; font-size: 14px; }
+
+.set-label span { font-size: 12px; color: var(--dim); }
+
+.set-ctl { flex: 1; }
+
+.set-hint { font-size: 12px; color: var(--dim); margin-top: 5px;
+              line-height: 1.5; }
+
+.set-hint.warn { color: var(--warn); }
+
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.72);
+           display: flex; align-items: center; justify-content: center;
+           z-index: 99; }
+
+.modal-body { max-width: 90vw; max-height: 90vh; text-align: center; }
+
+.modal-body img { max-height: 80vh; max-width: 90vw;
+                    border-radius: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+
+.modal-cap { color: #fff; margin-top: 10px; font-size: 13px;
+               text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+           background: var(--panel); border: 1px solid var(--line);
+           box-shadow: 0 4px 12px rgba(16,24,40,.12);
+           padding: 10px 20px; border-radius: 8px; font-size: 13px;
+           opacity: 0; transition: opacity .3s; pointer-events: none;
+           z-index: 60; }
+
+.toast.show { opacity: 1; }
+
+.cost-line { display: flex; justify-content: space-between;
+               padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+
+/* ===== 导航分组折叠 =====
+   原来每个页面一个按钮，10 个就挤成两行、右边被截。
+   改成：nav 里只放「组」按钮，子项在绝对定位的菜单里，
+   点开才显示，点外面自动收起。 */
+.nav-wrap { position: relative; }
+
+.nav-group { font-weight: 500; }
+
+.nav-group::after {
+  content: ' \25BE';   /* ▾ */
+  font-size: 10px;
+  opacity: .6;
+}
+
+.nav-wrap.open .nav-group {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.nav-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 150px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  z-index: 60;
+}
+
+.nav-wrap.open .nav-menu { display: block; }
+
+.nav-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 0 0 2px;
+  border: 1px solid transparent;
+  background: transparent;
+}
+
+.nav-menu button:last-child { margin-bottom: 0; }
+
+.nav-menu button:hover { background: var(--panel2); }
+
+.nav-menu button.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}

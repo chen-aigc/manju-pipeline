@@ -1,0 +1,58 @@
+/* 变量 / 重置 / 深色主题 / body —— 从 index.html 内联 style 抽出 */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+    --bg: #f4f6f9; --panel: #ffffff; --panel2: #f0f3f7;
+    --line: #e1e6ec; --text: #1f2328; --dim: #6b7682;
+    --accent: #16a34a; --warn: #b45309; --err: #dc2626; --blue: #2563eb;
+    --shadow: 0 1px 3px rgba(16,24,40,.06), 0 1px 2px rgba(16,24,40,.04);
+    --video-bg: #0b0f14;
+  }
+
+[data-theme="dark"] {
+    --bg: #0f1419; --panel: #171d24; --panel2: #1e252e;
+    --line: #2a333d; --text: #e6edf3; --dim: #8b98a5;
+    --accent: #3fb950; --warn: #d29922; --err: #f85149; --blue: #58a6ff;
+    --shadow: none;
+    --video-bg: #000;
+  }
+
+body { background: var(--bg); color: var(--text);
+         font-family: -apple-system, "Microsoft YaHei", sans-serif;
+         font-size: 14px; line-height: 1.6;
+         transition: background .2s, color .2s; }
+
+input, select, textarea {
+    width: 100%; background: var(--panel2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px;
+    padding: 9px 11px; font-size: 14px; font-family: inherit;
+  }
+
+/* ---- 首页 ---- */
+
+/* 记忆页：内嵌新增表单 */
+
+/* 费用预估：档位卡 */
+
+/* 预估结果 */
+
+/* 镜头数：可填可拖 */
+
+/* ---- 成片页 ---- */
+
+/* 注意：.flex2 > .col 选择器优先级更高，这里必须同样写全，否则宽度被覆盖 */
+
+/* 长方形播放框（9:16），比正方形版放大 1/4 */
+
+/* 宽屏时左栏（播放器）跟随滚动固定，滚分镜时视频不跑掉 */
+
+/* 分镜格子：明确的可点反馈 */
+
+/* 长表格表头固定，滚动时不丢列名 */
+
+/* ---- 设置页 ---- */
+
+/* 回到顶部：右侧垂直居中 */
+
+/* 宽屏时贴到内容区右侧外面，避免压住内容 */
