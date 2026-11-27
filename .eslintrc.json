@@ -1,0 +1,50 @@
+{
+  "root": true,
+  "env": {
+    "browser": true,
+    "es2022": true
+  },
+  "parserOptions": {
+    "ecmaVersion": 2022,
+    "sourceType": "module"
+  },
+  "rules": {
+    "no-undef": "error",
+    "no-unused-vars": ["warn", { "args": "none", "ignoreRestSiblings": true }],
+    "no-dupe-keys": "error",
+    "no-dupe-args": "error",
+    "no-duplicate-case": "error",
+    "no-unreachable": "error",
+    "no-constant-condition": ["warn", { "checkLoops": false }],
+    "no-empty": ["warn", { "allowEmptyCatch": true }],
+    "no-fallthrough": "error",
+    "no-redeclare": "error",
+    "no-self-assign": "error",
+    "no-unused-expressions": "warn",
+    "no-use-before-define": ["warn", {
+      "functions": false,
+      "classes": false,
+      "variables": true
+    }],
+    "no-shadow": "error",
+    "no-shadow-restricted-names": "error",
+    "no-implicit-globals": "error",
+    "no-var": "warn",
+    "prefer-const": "warn",
+    "eqeqeq": ["warn", "smart"],
+    "no-eval": "error",
+    "no-implied-eval": "error",
+    "no-new-func": "error",
+    "no-script-url": "error",
+    "no-alert": "off",
+    "no-console": "off",
+    "no-debugger": "error",
+    "no-return-assign": "error",
+    "no-sequences": "error",
+    "no-throw-literal": "error",
+    "no-unmodified-loop-condition": "error",
+    "no-useless-catch": "error",
+    "no-useless-return": "warn",
+    "require-atomic-updates": "off"
+  }
+}

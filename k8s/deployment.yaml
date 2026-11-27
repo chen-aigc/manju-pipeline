@@ -1,0 +1,132 @@
+# AI 漫剧管线 · Kubernetes 部署清单
+#
+# 用法：
+#     kubectl apply -f k8s/deployment.yaml
+#     kubectl get pods -l app=manju
+#     kubectl port-forward svc/manju 8501:8501
+#
+# 这里刻意只用了最基础的三个对象（Deployment / Service / ConfigMap），
+# 没有上 Ingress、HPA、StatefulSet —— 单机学习环境不需要，
+# 加进来只会让人分不清「哪些是必须的、哪些是锦上添花」。
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: manju
+
+---
+# 配置从镜像里抽出来，改配置不用重建镜像
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: manju-config
+  namespace: manju
+data:
+  # 向量化用本地模型；容器里没挂 models 时自动退回 mock
+  EMBEDDING_PROVIDER: "local"
+  MEMORY_SEMANTIC_RETRIEVE: "1"
+  SHOT_CARRY_OVER: "1"
+  SCENE_ANCHOR_REF: "1"
+  # 水墨内容关闭人脸校验（实测 CLIP/ArcFace 对风格化内容判不准）
+  FACE_CHECK_ENABLED: "0"
+  VISUAL_CHECK_MODE: "auto"
+  PYTHONPATH: "/app/src"
+  PYTHONUNBUFFERED: "1"
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: manju
+  namespace: manju
+  labels:
+    app: manju
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: manju
+  template:
+    metadata:
+      labels:
+        app: manju
+    spec:
+      containers:
+        - name: manju
+          image: manju:latest
+          # 本地构建的镜像不在 registry 里，必须让 K8s 直接用本地副本
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8501
+              name: http
+          envFrom:
+            - configMapRef:
+                name: manju-config
+          # 密钥不写进 yaml，从 Secret 注入（见下方说明）
+          env:
+            - name: ARK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: manju-secrets
+                  key: ARK_API_KEY
+                  optional: true
+            - name: VOLC_TTS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: manju-secrets
+                  key: VOLC_TTS_TOKEN
+                  optional: true
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: manju-secrets
+                  key: LLM_API_KEY
+                  optional: true
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+          # 探针：启动慢，给 40 秒宽限
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8501
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8501
+            initialDelaySeconds: 40
+            periodSeconds: 30
+          volumeMounts:
+            - name: projects
+              mountPath: /app/projects
+            - name: models
+              mountPath: /app/models
+              readOnly: true
+      volumes:
+        # 学习环境用 emptyDir：Pod 重启后数据丢失
+        # 生产环境应该用 PersistentVolumeClaim
+        - name: projects
+          emptyDir: {}
+        - name: models
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: manju
+  namespace: manju
+spec:
+  type: ClusterIP
+  selector:
+    app: manju
+  ports:
+    - port: 8501
+      targetPort: 8501
+      name: http

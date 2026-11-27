@@ -1,0 +1,61 @@
+# ruff 配置
+#
+# 目标：让 ruff 能当常驻检查用 —— 只报「可能出真问题」的，不报风格噪音。
+#
+# 每条被忽略的规则后面都写了为什么，避免以后有人以为是漏配。
+
+line-length = 100
+target-version = "py311"
+
+[lint]
+select = [
+    "F",     # pyflakes：未定义名、未使用导入、重复定义
+    "E9",    # 语法错误类
+    "B",     # bugbear：可变默认参数、循环里 return、错的比较
+    "RUF",   # ruff 自有的 bug 检测
+]
+
+ignore = [
+    # ---- 中文项目的必然产物，不是问题 ----
+    "RUF001",  # 字符串里的“歧义”全角字符（中文标点）
+    "RUF002",  # docstring 里的全角字符
+    "RUF003",  # 注释里的全角字符
+
+    # ---- 有意的写法 ----
+    "B008",     # 默认参数里调 Body()/File()：FastAPI 的标准写法
+    "RUF012",   # 类属性可变默认值：项目里这些是只读常量（OPS/RULES/profile），
+                # 加 ClassVar 注解只是为消除警告，没实际收益。
+                # 唯一真正可变的那个（_CallContext.stack）已经改成 threading.local。
+
+    # ---- 已知且判定为不改的问题 ----
+    "F601",     # 字典重复键：image_gen.ZH_MAP 有 15 个键定义了两次，
+                # 行为确定（后者覆盖前者），已在代码里加注释说明。
+                # 自动去重会改坏语法，风险大于收益。
+
+    # ---- 风格类，不影响功能 ----
+    "SIM105",   # 用 contextlib.suppress 代替 try/except pass
+    "SIM102",   # 合并嵌套 if
+    "SIM108",   # 用三元表达式代替 if-else 赋值
+    "SIM110",   # 用 any() 代替 for 循环
+    "SIM114",   # 合并相同分支的 if
+    "SIM117",   # 合并嵌套 with
+    "B904",     # raise from：现有代码大量省略 cause，改起来噪音大于收益
+    "B007",     # 循环变量未使用（有意用 _ 或不在意）
+    "B905",     # zip 无 strict：三处都已在调用前检查过长度
+    "RUF005",   # 列表拼接 vs [*a, *b]
+    "RUF013",   # 隐式 Optional
+    "RUF046",   # 多余的 int() 转换
+    "RUF059",   # 解包变量未使用
+    "PIE810",   # 多次 startswith/endswith 合并
+    "RUF021",   # 链式运算符加括号
+    "RUF022",   # __all__ 排序
+    "RUF100",   # 多余的 noqa：规则被 ignore 之后这些注释就不必要了，
+                # 但保留它们无害，删掉反而在以后恢复规则时失去保护。
+    "RUF010",   # f-string 显式类型转换
+    "F541",     # f-string 没有占位符
+    "E501",     # 行太长
+]
+
+[lint.per-file-ignores]
+# 工具脚本里 print 是正常输出
+"tools/*" = ["T201", "T203"]
