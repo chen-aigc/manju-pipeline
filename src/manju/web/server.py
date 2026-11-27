@@ -19,7 +19,6 @@
 """
 import json
 import shutil
-import sys
 import threading
 import time
 from pathlib import Path
@@ -40,13 +39,48 @@ app = FastAPI(title="漫剧工厂", docs_url="/api/docs")
 manager = JobManager(PROJECTS)
 
 
+def _startup_backup():
+    """启动时在后台补一次备份（今天没备过才做）。
+
+    放线程里是因为备份要读写 200KB 文件，同步做会拖慢启动；
+    而且备份失败了也不该影响服务起来。
+    """
+    try:
+        from ..core import backup as _bk
+        _bk.auto_backup()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[备份] 启动备份失败（不影响服务）：{exc!r}")
+
+
+threading.Thread(target=_startup_backup, name="startup-backup",
+                 daemon=True).start()
+
+
 # ---------------------------------------------------------------- 鉴权
-# 不需要登录就能访问的路径
+# 不需要登录就能访问的路径（精确匹配）
 AUTH_WHITELIST = {
     "/", "/index.html", "/favicon.ico",
     "/api/health", "/api/auth/status", "/api/auth/login",
     "/api/docs", "/openapi.json",
+    # 多机成本上报：请求来自没有登录态的子机器，
+    # 靠 SPEND_REPORT_KEY 请求头鉴权（接口内部自己校验），
+    # 不能走 RBAC —— 子机器没有 token
+    "/api/usage/report",
 }
+
+# 不需要登录就能访问的路径前缀。
+#
+# 为什么必须放行 /static/：
+#   前端拆成 27 个文件之后，index.html 只有 1.4 KB，CSS 和 JS 全在
+#   /static/app/ 下。只放行 "/" 的话，登录态没建立时静态资源全返回 401，
+#   浏览器拿不到 CSS 和 JS，页面只剩一个标题——看起来像「前端崩了」。
+#
+#   媒体文件同理：<img src="/media/..."> 不带 token，也必须放行。
+AUTH_WHITELIST_PREFIX = (
+    "/static/",
+    "/media/",
+    "/thumb/",
+)
 
 # 路径前缀 → 权限点
 PATH_PERMISSIONS = [
@@ -66,10 +100,29 @@ PATH_PERMISSIONS = [
     ("/api/alerts", "spend.read"),
     ("/api/versions", "version.read"),
     ("/api/snapshots", "snapshot.read"),
+    ("/api/audit", "project.read"),
     ("/api/radio", "plugins.read"),
     ("/media", "media.read"),
     ("/thumb", "media.read"),
 ]
+
+
+def _current_user(request) -> str:
+    """取当前登录用户名。
+
+    不要用 payload.get("user")：那是客户端自己填的，可以随便写别人的名字，
+    危险操作的审计记录就形同虚设。request.state.user 是鉴权中间件写进去的，
+    客户端改不了。
+    """
+    try:
+        u = getattr(request.state, "user", None)
+        if isinstance(u, dict):
+            return str(u.get("name") or "")
+        if isinstance(u, str):
+            return u
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
 
 
 def _client_token(request):
@@ -225,13 +278,29 @@ async def ratelimit_middleware(request: Request, call_next):
     # 静态资源和 media 不限制（浏览器会并发拉很多）
     if path.startswith("/static/") or path.startswith("/media/") \
             or path.startswith("/thumb/"):
-        return await call_next(request)
+        resp = await call_next(request)
+        # 开发期的前端（/static/app/）禁止缓存。
+        #
+        # 为什么必须这么做：
+        #   新前端是原生 ES module，模块之间靠 import 引用，URL 上没有任何
+        #   版本号。浏览器会按 URL 缓存，于是改动 router.js 之后页面还是
+        #   老行为——排查了半天才发现是缓存，不是代码。
+        #   加上 no-store 之后刷新就是最新的，省掉「改了没变化」的反复。
+        #
+        #   老前端 index.html 和它引用的 css 也一起禁掉，
+        #   避免两边表现不一致。
+        if (path.startswith("/static/app/")
+                or path.startswith("/static/legacy/")
+                or path.startswith("/static/css/")):
+            resp.headers["Cache-Control"] = "no-store, must-revalidate"
+            resp.headers["Pragma"] = "no-cache"
+        return resp
 
     ip = request.client.host if request.client else "unknown"
     ok, retry = http_limiter.check(ip, path)
     if not ok:
         return JSONResponse(
-            {"detail": "请求过于频繁，请 %d 秒后再试" % retry,
+            {"detail": f"请求过于频繁，请 {retry} 秒后再试",
              "retry_after": retry},
             status_code=429,
             headers={"Retry-After": str(retry)})
@@ -246,7 +315,9 @@ async def auth_middleware(request: Request, call_next):
     method = request.method
 
     # 白名单：完全不用登录
-    if path in AUTH_WHITELIST:
+    # 注意 /static/ 这类前缀也要放行，否则登录态没建立时
+    # CSS/JS 全 401，页面白屏（拆前端之后踩过一次）
+    if path in AUTH_WHITELIST or path.startswith(AUTH_WHITELIST_PREFIX):
         return await call_next(request)
 
     # /api/auth/* 需要 token 但不需要权限检查（改密码、登出、查询自己）
@@ -290,8 +361,7 @@ async def auth_middleware(request: Request, call_next):
     perm = _perm_for(method, path)
     if not auth.can(user, perm):
         return JSONResponse(
-            {"detail": "权限不足：需要 %s（当前角色 %s）"
-                       % (perm, user.get("role")),
+            {"detail": f'权限不足：需要 {perm}（当前角色 {user.get("role")}）',
              "perm": perm},
             status_code=403)
 
@@ -388,7 +458,7 @@ def users_delete(name, confirm_token: str = ""):
 
     ok, info = danger.consume(confirm_token, {"name": name})
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     ok, msg = auth.delete_user(name)
     if not ok:
@@ -427,7 +497,7 @@ def auth_set_enabled(payload: dict = Body(...)):
 def _proj_dir(name):
     p = PROJECTS / name
     if not p.exists():
-        raise HTTPException(404, "项目不存在：%s" % name)
+        raise HTTPException(404, f"项目不存在：{name}")
     return p
 
 
@@ -435,11 +505,56 @@ def _chapter_dir(name, chapter):
     try:
         num = int(chapter)
     except (TypeError, ValueError):
-        raise HTTPException(404, "不是有效的集数：%s" % chapter)
-    d = _proj_dir(name) / ("chapter_%03d" % num)
+        raise HTTPException(404, f"不是有效的集数：{chapter}")
+    d = _proj_dir(name) / (f"chapter_{num:03d}")
     if not d.exists():
-        raise HTTPException(404, "第 %s 集不存在" % chapter)
+        raise HTTPException(404, f"第 {chapter} 集不存在")
     return d
+
+
+# 成片可能被导出成各种名字。按优先级从「标准名」到「语义化名」依次找。
+#
+# 为什么需要这个：
+#   剪辑交付时会改名（断剑月白_第一章_雪夜.mp4），而这里一直只认
+#   chapter_001.mp4，于是界面上明明有 118 MB 的成片却显示「未成片」。
+#   与其要求用户改名，不如让读取端认几种常见写法。
+#
+# 顺序为什么这么排：
+#   完整版（带配音）要排在无声版前面。实测同一集同时存在
+#   「_无声版.mp4」和「_第一章_雪夜.mp4」，前者 122 MB 后者 119 MB，
+#   按大小挑会挑到无声版——用户点开发现没声音。
+_CHAPTER_VIDEO_CANDIDATES = (
+    "chapter_{num:03d}.mp4",          # 标准名（剪辑脚本产出，最可信）
+    "{name}_第一章_雪夜.mp4",          # 语义化命名（完整版）
+    "{name}_完整版.mp4",
+    "{name}_无声版.mp4",
+    "_video_only.mp4",
+    "_video_noaudio.mp4",
+)
+
+
+def _chapter_video(d, name, num):
+    """在一集的目录里找成片，返回 Path 或 None。"""
+    d = Path(d)
+    for pat in _CHAPTER_VIDEO_CANDIDATES:
+        try:
+            p = d / pat.format(num=int(num), name=str(name))
+        except Exception:  # noqa: BLE001
+            continue
+        if p.is_file() and p.stat().st_size > 1024:
+            return p
+
+    # 兜底：根目录下最大的那个 mp4（排除 _video_* 中间产物之外都算）
+    try:
+        cands = [p for p in d.glob("*.mp4")
+                 if p.is_file() and p.stat().st_size > 1024]
+        if cands:
+            cands.sort(key=lambda p: p.stat().st_size, reverse=True)
+            return cands[0]
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
 
 
 def _read_json(path, default=None):
@@ -460,11 +575,19 @@ def _safe_rel(path):
 # ---------------------------------------------------------------- 页面
 @app.get("/", response_class=HTMLResponse)
 def index():
-    idx = STATIC_DIR / "index.html"
-    if not idx.exists():
-        return HTMLResponse("<h1>前端未安装</h1><p>缺少 static/index.html</p>",
-                            status_code=500)
-    return HTMLResponse(idx.read_text(encoding="utf-8"))
+    """首页。
+
+    优先新前端（static/app/index.html），没有再退回旧版
+    （static/legacy/index.html）。旧版是按单文件写的，保留它是为了
+    万一新版某个页面出问题，还能对照着用。
+    """
+    for rel in ("app/index.html", "legacy/index.html", "index.html"):
+        p = STATIC_DIR / rel
+        if p.exists():
+            return HTMLResponse(p.read_text(encoding="utf-8"))
+    return HTMLResponse(
+        "<h1>前端未安装</h1><p>缺少 static/app/index.html</p>",
+        status_code=500)
 
 
 _HEALTH_CACHE = {"ts": 0.0, "data": None}
@@ -546,7 +669,7 @@ def health_fix():
         with contextlib.redirect_stdout(buf):
             code = run_setup(fix=True)
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(500, "体检失败：%s" % exc)
+        raise HTTPException(500, f"体检失败：{exc}")
     return {"ok": True, "exit": code, "log": buf.getvalue()[-5000:]}
 
 
@@ -587,7 +710,6 @@ def estimate_cost(payload: dict = Body(default={})):
     # 可灵按分辨率不同价（官方美元价 × 7.15）
     # 可灵官方按秒计费（美元 × 7.15）；5 秒起售，所以短镜头会浪费
     kling_by_res = {"720p": 0.60, "1080p": 0.80, "4k": 3.00}
-    kling_min_sec = 5.0
     # 可灵最短 5 秒、即梦最短 4 秒 —— 短镜头要按起售时长计费
     min_sec = 5.0 if video_p == "kling" else (4.0 if video_p == "jimeng" else 1.0)
     per_shot = max(float(sec_per), min_sec)
@@ -641,16 +763,15 @@ def estimate_cost(payload: dict = Body(default={})):
     known = script_yuan + img_yuan + vid_yuan + tts_yuan
     items = [
         {"key": "script", "label": "剧本", "yuan": round(script_yuan, 4),
-         "detail": "%s · 整集一次" % script_p, "estimate": script_est},
+         "detail": f"{script_p} · 整集一次", "estimate": script_est},
         {"key": "image", "label": "出图", "yuan": round(img_yuan, 4),
-         "detail": "%d 张 × %.4f 元（含 %.0f%% 重画）" % (round(shots * tries), per_img, waste * 100),
+         "detail": f"{round(shots * tries)} 张 × {per_img:.4f} 元（含 {waste * 100:.0f}% 重画）",
          "estimate": image_p == "openai_image"},
         {"key": "video", "label": "图生视频", "yuan": round(vid_yuan, 4),
-         "detail": "每镜 %.0f 秒 × %d 镜 ≈ %.0f 秒计费 × %.2f 元/秒" % (
-             per_shot, shots, billed_sec, per_sec),
+         "detail": f"每镜 {per_shot:.0f} 秒 × {shots} 镜 ≈ {billed_sec:.0f} 秒计费 × {per_sec:.2f} 元/秒",
          "estimate": vid_est},
         {"key": "tts", "label": "配音", "yuan": round(tts_yuan, 4),
-         "detail": "%s · 约 %d 字" % (tts_note, chars), "estimate": False},
+         "detail": f"{tts_note} · 约 {chars} 字", "estimate": False},
         {"key": "bgm", "label": "背景音乐", "yuan": 0.0,
          "detail": "自动合成免费", "estimate": False},
         {"key": "edit", "label": "剪辑", "yuan": 0.0,
@@ -664,11 +785,11 @@ def estimate_cost(payload: dict = Body(default={})):
         "total_seconds": round(total_sec, 1),
         "waste_percent": waste * 100,
         "items": items,
-        "total_yuan": "%.2f" % known,
+        "total_yuan": f"{known:.2f}",
         # 有估值项时给一个 ±25% 区间，别让人以为是精确值
-        "low_yuan": "%.2f" % (known * 0.75) if has_estimate else "%.2f" % known,
-        "high_yuan": "%.2f" % (known * 1.25) if has_estimate else "%.2f" % known,
-        "per_second_yuan": "%.4f" % (known / total_sec if total_sec else 0),
+        "low_yuan": f"{known * 0.75:.2f}" if has_estimate else f"{known:.2f}",
+        "high_yuan": f"{known * 1.25:.2f}" if has_estimate else f"{known:.2f}",
+        "per_second_yuan": f"{known / total_sec if total_sec else 0:.4f}",
         "has_estimate": has_estimate,
         "combo": {"script": script_p, "image": image_p,
                   "video": video_p, "tts": tts_p},
@@ -708,7 +829,7 @@ def cleanup(payload: dict = Body(default={})):
                 except OSError:
                     pass
             if n:
-                dirs.append("%s (%d 个)" % (hist.relative_to(PROJECTS), n))
+                dirs.append(f"{hist.relative_to(PROJECTS)} ({n} 个)")
 
     trash = PROJECTS / "_trash"
     if trash.exists():
@@ -755,7 +876,7 @@ def list_projects():
                 num = int(n)
             except ValueError:
                 continue
-            video = ch / ("chapter_%03d.mp4" % num)
+            video = _chapter_video(ch, d.name, num)
             cost = _read_json(ch / "cost.json", {}) or {}
             todos = _read_json(ch / "manual_todo" / "todos.json", []) or []
             pack = (ch / "pack").exists()
@@ -768,8 +889,8 @@ def list_projects():
 
             chapters.append({
                 "chapter": num,
-                "video": bool(video.exists()),
-                "video_size": video.stat().st_size if video.exists() else 0,
+                "video": video is not None,
+                "video_size": video.stat().st_size if video is not None else 0,
                 "cost": (cost.get("summary") or {}).get("total_min_yuan"),
                 "todos": len(todos),
                 "pack": pack,
@@ -779,10 +900,8 @@ def list_projects():
             # 封面：取第一集第一个镜头
             if cover is None:
                 for img in sorted((ch / "images").glob("shot_*.png")):
-                    cover = ("/media/%s/%s/images/%s"
-                             % (name_quote(d.name), ch.name, img.name))
-                    cover_thumb = ("/thumb/%s/%s/images/%s"
-                                   % (name_quote(d.name), ch.name, img.name))
+                    cover = (f"/media/{name_quote(d.name)}/{ch.name}/images/{img.name}")
+                    cover_thumb = (f"/thumb/{name_quote(d.name)}/{ch.name}/images/{img.name}")
                     break
 
             try:
@@ -823,7 +942,6 @@ def global_stats():
     todos_total = 0
     chars_total = 0
     cost_si = 0          # 用整数丝累计，避免浮点误差
-    recent = []
 
     if PROJECTS.exists():
         for d in PROJECTS.iterdir():
@@ -840,7 +958,7 @@ def global_stats():
                     num = int(num)
                 except ValueError:
                     continue
-                if (ch / ("chapter_%03d.mp4" % num)).exists():
+                if _chapter_video(ch, d.name, num) is not None:
                     videos_total += 1
                 todos = _read_json(ch / "manual_todo" / "todos.json", []) or []
                 todos_total += len(todos)
@@ -858,7 +976,7 @@ def global_stats():
         "videos": videos_total,
         "characters": chars_total,
         "todos": todos_total,
-        "cost_yuan": "%.4f" % (cost_si / 10000.0),
+        "cost_yuan": f"{cost_si / 10000.0:.4f}",
     }
 
 
@@ -882,11 +1000,11 @@ def chapter_detail(name, chapter):
     st = _read_json(d / "state.json", {}) or {}
     cost = _read_json(d / "cost.json", {}) or {}
     todos = _read_json(d / "manual_todo" / "todos.json", []) or []
-    video = d / ("chapter_%03d.mp4" % num)
+    video = _chapter_video(d, name, num)
 
     # 视频元信息
     v_dur = v_size = 0.0
-    if video.exists():
+    if video is not None and video.exists():
         v_size = video.stat().st_size
         try:
             from ..tts import probe_duration
@@ -905,7 +1023,7 @@ def chapter_detail(name, chapter):
         for dl in s.get("dialogues") or []:
             if dl.get("text"):
                 text = (text + " / " if text else "") + \
-                    "%s：%s" % (dl.get("role", ""), dl["text"])
+                    f'{dl.get("role", "")}：{dl["text"]}'
         items = st.get("items", {}) or {}
         shots.append({
             "index": idx,
@@ -915,16 +1033,16 @@ def chapter_detail(name, chapter):
             "duration": round(dur, 2),
             "start": round(cur, 2),
             "sub_shots": len(subs),
-            "image": (d / "images" / ("shot_%02d.png" % idx)).exists(),
-            "video": (d / "videos" / ("shot_%02d.mp4" % idx)).exists(),
-            "status": (items.get("image_%02d" % idx) or {}).get("status", ""),
-            "vstatus": (items.get("video_%02d" % idx) or {}).get("status", ""),
+            "image": (d / "images" / (f"shot_{idx:02d}.png")).exists(),
+            "video": (d / "videos" / (f"shot_{idx:02d}.mp4")).exists(),
+            "status": (items.get(f"image_{idx:02d}") or {}).get("status", ""),
+            "vstatus": (items.get(f"video_{idx:02d}") or {}).get("status", ""),
         })
         cur += dur
 
     # 字幕预览
     srt_preview = []
-    srt_path = d / ("chapter_%03d.srt" % num)
+    srt_path = d / (f"chapter_{num:03d}.srt")
     if srt_path.exists():
         txt = srt_path.read_text(encoding="utf-8", errors="replace")
         for block in txt.strip().split("\n\n")[:400]:
@@ -938,7 +1056,10 @@ def chapter_detail(name, chapter):
 
     # 分辨率探测（从 ffmpeg 的输出里读，没有 ffprobe）
     vw = vh = 0
-    if video.exists():
+    # video 可能是 None（这一集还没生成成片）——
+    # 下面 1077 行有 "video": video is not None 的判断，说明作者知道可能为空，
+    # 但这里漏了。实测：访问一个没成片的项目会直接 AttributeError: NoneType.exists。
+    if video is not None and video.exists():
         try:
             import re
             import subprocess
@@ -956,9 +1077,8 @@ def chapter_detail(name, chapter):
     return {
         "name": name,
         "chapter": num,
-        "video": video.exists(),
-        "video_url": ("/media/%s/chapter_%03d/chapter_%03d.mp4"
-                      % (name, num, num)) if video.exists() else None,
+        "video": video is not None,
+        "video_url": (f"/media/{name}/chapter_{num:03d}/{video.name}") if video is not None else None,
         "video_duration": round(v_dur, 2),
         "video_size": v_size,
         "video_w": vw,
@@ -1000,14 +1120,12 @@ def create_job(payload: dict = Body(...)):
         if not isinstance(stages_in, (list, tuple)):
             raise HTTPException(400, "stages 必须是数组")
         if len(stages_in) > 16:
-            raise HTTPException(400, "stages 最多 16 项（给了 %d）"
-                                % len(stages_in))
+            raise HTTPException(400, f"stages 最多 16 项（给了 {len(stages_in)}）")
         valid_stages = {"script", "image", "video", "audio", "bgm",
                         "edit", "report"}
         bad = [s for s in stages_in if s not in valid_stages]
         if bad:
-            raise HTTPException(400, "未知阶段：%r（可选 %s）"
-                                % (bad[:3], "/".join(sorted(valid_stages))))
+            raise HTTPException(400, f'未知阶段：{bad[:3]!r}（可选 {"/".join(sorted(valid_stages))}）')
 
     start = int(payload.get("chapter") or 1)
     count = int(payload.get("count") or 1)
@@ -1032,13 +1150,71 @@ def create_job(payload: dict = Body(...)):
         bad = []
         for k, v in providers.items():
             if k not in allowed:
-                bad.append("%s（未知类别）" % k)
+                bad.append(f"{k}（未知类别）")
             elif v not in allowed[k]:
-                bad.append("%s=%s（不存在该实现）" % (k, v))
+                bad.append(f"{k}={v}（不存在该实现）")
         if bad:
-            raise HTTPException(400, "无效的引擎指定：%s" % "；".join(bad))
+            raise HTTPException(400, f'无效的引擎指定：{"；".join(bad)}')
         # 只保留非空值
         providers = {k: v for k, v in providers.items() if v} or None
+
+    # 日限额检查：今天已经烧超了就不许再提交新任务。
+    # 这是「事前」拦截，和熔断的「事中」中止互补——
+    # 2026-11-26 那次欠费事故里，如果当时有这个检查，
+    # 后面的几个任务根本不会启动。
+    _limit = float(getattr(config, "DAILY_COST_LIMIT_YUAN", 0) or 0)
+    if _limit > 0:
+        try:
+            from ..core.spend import spend as _spend
+            _today = float((_spend.daily_summary(days=1) or {}).get("today") or 0)
+        except Exception:  # noqa: BLE001
+            _today = 0.0
+        if _today >= _limit:
+            raise HTTPException(429, (
+                "今日已花费 ¥%.2f，超过日限额 ¥%.2f。"
+                "确认要继续请在 .env 里调整 DAILY_COST_LIMIT_YUAN。"
+                % (_today, _limit)))
+
+    # 空跑保护：mock 系插件产出的是占位图和静音，写的位置却和真跑一样。
+    # 如果目标项目已经存在，空跑会拿假数据覆盖真实剧本/配音/成片。
+    # 这个事故真实发生过（断剑月白的 40 镜剧本和配音被一次空跑覆盖）。
+    # 所以这里直接拒绝，让用户换个项目名再空跑。
+    _is_dry = bool(providers) and (
+        providers.get("script") == "mock"
+        and providers.get("image") in ("placeholder", "mock"))
+    if _is_dry:
+        _proj_dir = PROJECTS / str(project)
+        if _proj_dir.exists():
+            raise HTTPException(409, (
+                "「%s」已经有数据了，空跑会用它覆盖真实剧本和配音。"
+                "空跑请用一个新项目名（比如 %s_空跑）。"
+                % (project, project)))
+
+    # 防重复提交：同项目 + 集数有交集的任务已经在跑或排队时，直接拒绝。
+    #
+    # 挡的是「按钮连点」「两个标签页同时点」这类误操作 ——
+    # 前端会禁用按钮，但那是尽力而为；真正可靠的是后端这一层。
+    # 每个重复任务都是真跑一遍（40 镜真出图），代价不小。
+    try:
+        with manager._lock:
+            for _j in manager.jobs.values():
+                if (_j.project or "") != project:
+                    continue
+                if _j.status not in ("queued", "running", "pending"):
+                    continue
+                overlap = set(_j.chapters or []) & set(chapters)
+                if overlap:
+                    raise HTTPException(409, (
+                        "《%s》第 %s 集已经有任务在跑了（任务 %s，状态 %s）。"
+                        "先等它结束，或者去任务列表里取消它。"
+                        % (project,
+                           "、".join(str(x) for x in sorted(overlap)),
+                           _j.id, _j.status)))
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001
+        # 检查本身出错不能让正常提交失败
+        pass
 
     job = manager.submit(
         project, chapters,
@@ -1053,26 +1229,18 @@ def create_job(payload: dict = Body(...)):
 
 # ---------------------------------------------------------------- 危险操作确认
 @app.post("/api/confirm/request")
-def confirm_request(payload: dict = Body(...)):
+def confirm_request(request: Request, payload: dict = Body(...)):
     """申请危险操作的确认 token（不会执行任何操作）。"""
     from ..core.danger import danger, OPS
 
     op = (payload.get("op") or "").strip()
     params = payload.get("params") or {}
     if not op:
-        raise HTTPException(400, "缺少 op（可选：%s）" % ", ".join(OPS))
-
-    user = ""
-    try:
-        from ..core.auth import auth
-        # 从 header 拿当前用户（中间件已经认证过）
-        pass
-    except Exception:  # noqa: BLE001
-        pass
+        raise HTTPException(400, f'缺少 op（可选：{", ".join(OPS)}）')
 
     # 按操作类型生成预览
     preview = _build_preview(op, params)
-    result, err = danger.request(op, params, user=payload.get("user") or "",
+    result, err = danger.request(op, params, user=_current_user(request),
                                  preview=preview)
     if result is None:
         raise HTTPException(400, err)
@@ -1096,8 +1264,7 @@ def _build_preview(op, params):
             return {
                 "freed_mb": r.get("freed_mb", 0),
                 "affected_count": r.get("removed_count", 0),
-                "summary": "将删除 %d 个文件/目录（先进回收站）"
-                           % r.get("removed_count", 0),
+                "summary": f'将删除 {r.get("removed_count", 0)} 个文件/目录（先进回收站）',
                 "sample": [x.get("path") for x in (r.get("removed") or [])[:5]],
             }
 
@@ -1106,15 +1273,15 @@ def _build_preview(op, params):
             name = params.get("project") or ""
             ch = int(params.get("chapter") or 1)
             shots = params.get("shots") or []
-            d = _proj_dir(name) / ("chapter_%03d" % ch) if name else None
+            d = _proj_dir(name) / (f"chapter_{ch:03d}") if name else None
             if d and d.exists():
                 bo = BatchOps(d)
                 pv = bo.preview("delete", shots, extra={})
                 return {
                     "freed_mb": pv.get("total_size_mb", 0),
                     "affected_count": pv.get("count", 0),
-                    "summary": "将把 %d 个镜头的产物移入回收站" % pv.get("count", 0),
-                    "sample": ["镜头 %d" % x["index"] for x in (pv.get("items") or [])[:10]],
+                    "summary": f'将把 {pv.get("count", 0)} 个镜头的产物移入回收站',
+                    "sample": [f'镜头 {x["index"]}' for x in (pv.get("items") or [])[:10]],
                 }
             return {"summary": "项目或集不存在"}
 
@@ -1127,17 +1294,14 @@ def _build_preview(op, params):
                     return {
                         "freed_mb": it.get("total_mb", 0),
                         "affected_count": len(it.get("items") or []),
-                        "summary": "将永久删除 %d 个文件（%.1f MB），无法还原"
-                                   % (len(it.get("items") or []),
-                                      it.get("total_mb", 0)),
+                        "summary": f'将永久删除 {len(it.get("items") or [])} 个文件（{it.get("total_mb", 0):.1f} MB），无法还原',
                         "sample": [x.get("name") for x in (it.get("items") or [])[:8]],
                     }
             st = trash.stats()
             return {
                 "freed_mb": st.get("total_mb", 0),
                 "affected_count": st.get("count", 0),
-                "summary": "将清空整个回收站（%d 个条目，%.1f MB），无法还原"
-                           % (st.get("count", 0), st.get("total_mb", 0)),
+                "summary": f'将清空整个回收站（{st.get("count", 0)} 个条目，{st.get("total_mb", 0):.1f} MB），无法还原',
             }
 
         if op == "project.delete":
@@ -1147,44 +1311,42 @@ def _build_preview(op, params):
             if p and p.exists():
                 mb = size_of(p) / 1024 / 1024
                 return {"freed_mb": round(mb, 1),
-                        "summary": "将删除项目 %s（%.1f MB）" % (name, mb)}
-            return {"summary": "项目 %s 不存在" % name}
+                        "summary": f"将删除项目 {name}（{mb:.1f} MB）"}
+            return {"summary": f"项目 {name} 不存在"}
 
         if op == "chapter.delete":
             name = params.get("name") or ""
             ch = int(params.get("chapter") or 1)
-            p = _proj_dir(name) / ("chapter_%03d" % ch) if name else None
+            p = _proj_dir(name) / (f"chapter_{ch:03d}") if name else None
             if p and p.exists():
                 from ..core.resources import size_of
                 mb = size_of(p) / 1024 / 1024
                 return {"freed_mb": round(mb, 1),
-                        "summary": "将删除 %s 第 %d 集（%.1f MB）" % (name, ch, mb)}
+                        "summary": f"将删除 {name} 第 {ch} 集（{mb:.1f} MB）"}
             return {"summary": "目录不存在"}
 
         if op == "snapshot.delete":
-            return {"summary": "将删除快照 %s" % (params.get("dir") or "")}
+            return {"summary": f'将删除快照 {params.get("dir") or ""}'}
 
         if op == "snapshot.restore":
-            return {"summary": "将用快照 %s 覆盖当前文件"
-                               % (params.get("dir") or "")}
+            return {"summary": f'将用快照 {params.get("dir") or ""} 覆盖当前文件'}
 
         if op == "script.rollback":
-            return {"summary": "将把剧本回滚到版本 %s"
-                               % (params.get("version") or "")}
+            return {"summary": f'将把剧本回滚到版本 {params.get("version") or ""}'}
 
         if op == "user.delete":
-            return {"summary": "将删除用户 %s" % (params.get("name") or "")}
+            return {"summary": f'将删除用户 {params.get("name") or ""}'}
 
         if op == "alerts.clear":
             from ..core.alerting import alerts
             n = alerts.stats().get("total", 0)
-            return {"affected_count": n, "summary": "将清空 %d 条告警" % n}
+            return {"affected_count": n, "summary": f"将清空 {n} 条告警"}
 
         if op == "auth.disable":
             return {"summary": "关闭后任何人都能访问本系统"}
 
     except Exception as exc:  # noqa: BLE001
-        return {"summary": "预览失败：%r" % exc}
+        return {"summary": f"预览失败：{exc!r}"}
     return {}
 
 
@@ -1284,12 +1446,12 @@ def assets_shot(name, chapter, shot_id):
 
     # 图片变体
     sv_img = ShotVersions(d, kind="image")
-    variants_img = sv_img.list("shot_%03d" % idx)
-    chosen_img = sv_img.chosen("shot_%03d" % idx)
+    variants_img = sv_img.list(f"shot_{idx:03d}")
+    chosen_img = sv_img.chosen(f"shot_{idx:03d}")
 
     # 视频变体
     sv_vid = ShotVersions(d, kind="video")
-    variants_vid = sv_vid.list("shot_%03d" % idx)
+    variants_vid = sv_vid.list(f"shot_{idx:03d}")
 
     return {
         "name": name, "chapter": int(chapter), "index": idx,
@@ -1325,7 +1487,7 @@ def assets_replace(name, chapter, shot_id, payload: dict = Body(...)):
     if not src:
         raise HTTPException(400, "缺少 source_path")
     if not Path(src).exists():
-        raise HTTPException(400, "源文件不存在：%s" % src)
+        raise HTTPException(400, f"源文件不存在：{src}")
 
     backup = payload.get("backup", True)
     rp = AssetReplacer(d)
@@ -1343,8 +1505,7 @@ def assets_replace(name, chapter, shot_id, payload: dict = Body(...)):
         danger.notify("asset.replace",
                       {"project": name, "chapter": chapter,
                        "shot": shot_id, "kind": kind},
-                      {"msg": "已替换 %s 的%s" % (shot_id,
-                                                 "静帧" if kind == "image" else "视频")})
+                      {"msg": f'已替换 {shot_id} 的{"静帧" if kind == "image" else "视频"}'})
     except Exception:  # noqa: BLE001
         pass
 
@@ -1411,7 +1572,7 @@ def assets_restore(name, chapter, shot_id, payload: dict = Body(...)):
 
     # 回滚前置判断
     from ..core.rollback_guard import guard
-    chk = guard.shot(d, "shot_%03d" % idx, version, kind=kind)
+    chk = guard.shot(d, f"shot_{idx:03d}", version, kind=kind)
 
     if not chk.ok:
         raise HTTPException(409, {
@@ -1429,7 +1590,7 @@ def assets_restore(name, chapter, shot_id, payload: dict = Body(...)):
     tok = payload.get("confirm_token") or ""
     ok, info = danger.consume(tok, params)
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     rp = AssetReplacer(d)
     ok, msg = rp.restore_variant(idx, version, kind=kind)
@@ -1473,7 +1634,8 @@ def batch_preview(name, chapter, payload: dict = Body(...)):
 
 
 @app.post("/api/batch/{name}/{chapter}/execute")
-def batch_execute(name, chapter, payload: dict = Body(...)):
+def batch_execute(request: Request, name, chapter,
+                  payload: dict = Body(...)):
     """执行批量操作。
 
     delete 需要 confirm_token。
@@ -1498,20 +1660,18 @@ def batch_execute(name, chapter, payload: dict = Body(...)):
                   "shots": sorted(shots)}
         ok, info = danger.consume(tok, params)
         if not ok:
-            raise HTTPException(403, "需要确认：%s" % info)
+            raise HTTPException(403, f"需要确认：{info}")
 
     bo = BatchOps(d, _proj_dir(name))
     result = bo.execute(op, shots, extra=extra,
-                        user=payload.get("user") or "")
+                        user=_current_user(request))
 
     # 通知
     try:
         danger.notify("batch." + op,
                       {"project": name, "chapter": chapter,
                        "shots": shots},
-                      {"msg": "成功 %d，失败 %d"
-                              % (len(result.get("success") or []),
-                                 len(result.get("failed") or [])),
+                      {"msg": f'成功 {len(result.get("success") or [])}，失败 {len(result.get("failed") or [])}',
                        "freed_mb": result.get("freed_mb", 0)})
         danger.log("batch." + op, {"shots": shots}, result)
     except Exception:  # noqa: BLE001
@@ -1564,7 +1724,7 @@ def trash_restore(tid, payload: dict = Body(default={})):
     tok = (payload or {}).get("confirm_token") or ""
     ok, info = danger.consume(tok, params)
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     ok, result = trash.restore(tid)
     if not ok:
@@ -1572,7 +1732,7 @@ def trash_restore(tid, payload: dict = Body(default={})):
 
     try:
         danger.notify("trash.restore", {"trash_id": tid},
-                      {"msg": "还原 %d 个文件" % result.get("restored", 0)})
+                      {"msg": f'还原 {result.get("restored", 0)} 个文件'})
         danger.log("trash.restore", {"trash_id": tid}, result)
     except Exception:  # noqa: BLE001
         pass
@@ -1589,7 +1749,7 @@ def trash_purge(tid, confirm_token: str = ""):
     params = {"trash_id": tid}
     ok, info = danger.consume(confirm_token, params)
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     ok, msg = trash.purge(tid)
     if not ok:
@@ -1616,7 +1776,7 @@ def trash_clear(confirm_token: str = ""):
 
     ok, info = danger.consume(confirm_token, {"action": "clear_all"})
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     result = trash.clear()
     danger.notify("trash.clear", {}, result)
@@ -1644,18 +1804,18 @@ def _cancel_all_running(wait_seconds=30):
             if ok:
                 cancelled.append(jid)
         except Exception as exc:  # noqa: BLE001
-            print("[回滚] 取消 %s 失败：%r" % (jid, exc))
+            print(f"[回滚] 取消 {jid} 失败：{exc!r}")
 
     # 等它们真的停下来
     deadline = time.time() + wait_seconds
     while time.time() < deadline:
         if not runtime.is_busy():
-            return True, "已取消 %d 个任务" % len(cancelled), cancelled
+            return True, f"已取消 {len(cancelled)} 个任务", cancelled
         time.sleep(0.5)
 
     # 超时了
     still = runtime.running_jobs()
-    return False, "取消超时，仍有 %d 个任务在跑" % len(still), cancelled
+    return False, f"取消超时，仍有 {len(still)} 个任务在跑", cancelled
 
 
 # ---------------------------------------------------------------- 回滚预检查
@@ -1702,8 +1862,7 @@ def rollback_check(payload: dict = Body(...)):
         chk = guard.snapshot(manifest, ch_dir)
         return {"kind": kind, **chk.to_dict(), "_debug": debug}
 
-    raise HTTPException(400, "未知的 kind：%s（可选 script/shot/trash/snapshot）"
-                        % kind)
+    raise HTTPException(400, f"未知的 kind：{kind}（可选 script/shot/trash/snapshot）")
 
 
 # ---------------------------------------------------------------- 回滚策略
@@ -1813,7 +1972,7 @@ def render_3d(payload: dict = Body(...)):
 
     scene = SceneAsset(name=scene_name, blend_path=scene_path)
     if not scene.exists():
-        raise HTTPException(400, "场景文件不存在：%s" % scene_path)
+        raise HTTPException(400, f"场景文件不存在：{scene_path}")
 
     # 相机
     cam_data = payload.get("camera") or {}
@@ -1853,7 +2012,7 @@ def render_3d(payload: dict = Body(...)):
             "ok": True, "dry_run": True,
             "scene": scene.name,
             "frames": int(camera.duration_sec * camera.fps),
-            "resolution": "%dx%d" % (spec.width, spec.height),
+            "resolution": f"{spec.width}x{spec.height}",
             "engine": spec.engine,
         }
 
@@ -1871,9 +2030,9 @@ def render_3d(payload: dict = Body(...)):
         orc.bind_job(payload.get("job_id") or "")
         result = orc.render_3d(scene, camera, spec, out_name=out_name)
     except pbase.ProviderError as exc:
-        raise HTTPException(500, "3D 渲染失败：%s" % exc)
+        raise HTTPException(500, f"3D 渲染失败：{exc}")
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(500, "3D 渲染异常：%r" % exc)
+        raise HTTPException(500, f"3D 渲染异常：{exc!r}")
 
     return {
         "ok": True,
@@ -1920,7 +2079,7 @@ def render_radio(payload: dict = Body(...)):
         out_name: 输出子目录名（默认 "radio"）
         dry_run:  true 只校验不渲染
     """
-    from ..core.extensions import RadioPipeline, RadioScript, RadioSegment
+    from ..core.extensions import RadioPipeline
 
     script_data = payload.get("script") or {}
     if not isinstance(script_data, dict):
@@ -1930,7 +2089,7 @@ def render_radio(payload: dict = Body(...)):
     try:
         script = RadioPipeline.from_dict(script_data)
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(400, "script 格式错误：%r" % exc)
+        raise HTTPException(400, f"script 格式错误：{exc!r}")
 
     segs = script.segments
     if not segs:
@@ -1999,7 +2158,8 @@ def resources_scan():
 
 
 @app.post("/api/resources/cleanup")
-def resources_cleanup(payload: dict = Body(default={})):
+def resources_cleanup(request: Request,
+                      payload: dict = Body(default={})):
     """清理资源。
 
     真删必须带 confirm_token（通过 /api/confirm/request 获取）。
@@ -2022,21 +2182,22 @@ def resources_cleanup(payload: dict = Body(default={})):
     params = {"max_safety": max_safety, "kinds": kinds}
     ok, info = danger.consume(tok, params)
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     result = resources.cleanup(dry_run=False, max_safety=max_safety,
                                kinds=kinds,
-                               user=payload.get("user") or "")
+                               user=_current_user(request))
     # 通知 + 记录
     danger.notify("resource.cleanup", params, result,
-                  user=payload.get("user") or "")
+                  user=_current_user(request))
     danger.log("resource.cleanup", params, result,
-               user=payload.get("user") or "")
+               user=_current_user(request))
     return result
 
 
 @app.post("/api/resources/lru")
-def resources_lru(payload: dict = Body(default={})):
+def resources_lru(request: Request,
+                  payload: dict = Body(default={})):
     """按 LRU 淘汰。真删必须带 confirm_token。"""
     from ..core.resources import resources
     from ..core.danger import danger
@@ -2051,12 +2212,12 @@ def resources_lru(payload: dict = Body(default={})):
     params = {"target_free_mb": target}
     ok, info = danger.consume(tok, params)
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     result = resources.lru_evict(target_free_mb=target, dry_run=False,
-                                 user=payload.get("user") or "")
-    danger.notify("resource.lru", params, result, user=payload.get("user") or "")
-    danger.log("resource.lru", params, result, user=payload.get("user") or "")
+                                 user=_current_user(request))
+    danger.notify("resource.lru", params, result, user=_current_user(request))
+    danger.log("resource.lru", params, result, user=_current_user(request))
     return result
 
 
@@ -2152,13 +2313,179 @@ def spend_shot(job_id, shot_id):
     return spend.shot_summary(job_id, shot_id)
 
 
+@app.post("/api/usage/report")
+def usage_report(request: Request, payload: dict = Body(...)):
+    """接收其他机器上报的成本记录。
+
+    设计要点：
+        · 这是唯一允许外部机器调用的写接口，必须校验密钥
+        · 去重靠 (node, remote_id)，网络抖动重发不会把账记两遍
+        · 支持批量（一次最多 200 条）
+
+    payload:
+        {"records": [{node, remote_id, ts, stage, provider, cost_micro, ...}]}
+    """
+    from ..core import usage_db
+
+    # 这个接口在鉴权白名单里（子机器没有登录态），唯一的门就是这把 key。
+    # 所以「没配 key」不能理解成「不校验」——那等于任何人不带凭证
+    # 就能往总账里写假记录，预算告警和日限额会全部失真。
+    want_key = (getattr(config, "SPEND_REPORT_KEY", "") or "").strip()
+    if not want_key:
+        raise HTTPException(
+            403, "本机没配 SPEND_REPORT_KEY，拒绝接收外部上报。"
+                 "要接收多机成本，请在 .env 里设置 SPEND_REPORT_KEY，"
+                 "并在子机器上配同样的值。")
+    got = (request.headers.get("X-Report-Key") or "").strip()
+    if got != want_key:
+        raise HTTPException(401, "上报密钥不对")
+
+    records = payload.get("records") or []
+    if not isinstance(records, list):
+        raise HTTPException(400, "records 必须是数组")
+    if len(records) > 200:
+        raise HTTPException(400, "一次最多 200 条")
+
+    result = usage_db.report_remote(records)
+    if not result.get("ok"):
+        raise HTTPException(500, result.get("error") or "写入失败")
+    return {
+        "ok": True,
+        "inserted": result.get("inserted", 0),
+        "skipped": result.get("skipped", 0),
+        # 被清洗掉的字段数：字段太长被截断、金额是负数被归零等。
+        # 正常上报应该是 0，持续大于 0 说明对面发的东西有问题。
+        "sanitized": result.get("sanitized", 0),
+    }
+
+
+@app.get("/api/usage/report/status")
+def usage_report_status():
+    """上报状态：本机是否在上报、队列里还有多少没发出去。"""
+    from ..core import usage_db
+
+    return {
+        "enabled": usage_db.report_enabled(),
+        "url": usage_db.report_url(),
+        "node": usage_db.node_name(),
+        "pending": usage_db.pending_reports(),
+        "has_key": bool((getattr(config, "SPEND_REPORT_KEY", "") or "").strip()),
+    }
+
+
+@app.get("/api/usage/export.xlsx")
+def export_usage_xlsx(limit: int = 5000):
+    """把用量明细导出成 Excel（三张表：明细 / 按集 / 按平台）。
+
+    为什么要这个接口：
+        多台机器各自跑任务时，成本记在各自的 usage.db 里，合不起来。
+        上中心数据库或者做实时上报都要改数据层，成本远高于收益。
+        最轻的办法是「各自导出一份 xlsx，人工合并」——xlsx 谁都会看，
+        也能直接用数据透视表算总数。
+
+        导出的表结构和 report.xlsx 一致（都是 ExcelLog 出的），
+        所以两份文件可以直接粘贴到一张表里。
+
+    单位：usage.db 里存的是微元（1 元 = 1e6），
+          ExcelLog 要的是丝（1 元 = 1e4），所以除以 100。
+          实测对得上：200000 微元 → 0.20 元、4020000 → 4.02 元。
+    """
+    from fastapi.responses import FileResponse
+    from ..core import usage_db
+    from ..plugins.log.excel import ExcelLog
+
+    rows = usage_db.query(limit=max(1, min(5000, int(limit))))
+
+    log = ExcelLog({})
+    for r in rows:
+        micro = int(r.get("cost_micro") or 0)
+        log.log({
+            "ts": r.get("ts", ""),
+            "chapter": r.get("chapter", ""),
+            "stage": r.get("stage", ""),
+            "shot": r.get("shot", ""),
+            "provider": r.get("provider", ""),
+            # model 塞进「动作」列，比留空有用
+            "action": r.get("model", "") or "",
+            "attempt": "",
+            "status": r.get("status", ""),
+            "elapsed": r.get("elapsed", 0) or 0,
+            "cost_si": micro // 100,          # 微元 → 丝
+            "detail": r.get("error", "") or "",
+        })
+
+    out = PROJECTS / "_usage_export.xlsx"
+    try:
+        log.emit(out)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(500, f"导出失败：{exc}")
+
+    stamp = time.strftime("%Y%m%d_%H%M")
+    return FileResponse(
+        str(out),
+        media_type="application/vnd.openxmlformats-officedocument"
+                   ".spreadsheetml.sheet",
+        filename=f"用量明细_{stamp}.xlsx")
+
+
+def _daily_from_usage(days: int = 7) -> dict:
+    """从 usage.db 算「今日 / 最近 N 天 / 累计」。
+
+    为什么不直接用 spend.json 的 daily：
+        那是「汇总账 + 未知成本的上限估算」，比真实花费偏高。
+        实测同一时刻两个来源差 ¥12.74（¥26.85 vs ¥14.12），
+        用户看到两个不一样的「累计花费」会不知道该信哪个。
+        查不到真实金额的调用就不计——不编一个上限出来。
+    """
+    from ..core import usage_db
+
+    try:
+        with usage_db._LOCK:
+            c = usage_db._conn()
+            rows = c.execute(
+                "SELECT substr(ts,1,10) AS day, COUNT(*) AS n, "
+                "SUM(cost_micro) AS cost FROM calls "
+                "GROUP BY substr(ts,1,10) ORDER BY day DESC LIMIT ?",
+                (max(1, min(365, int(days))),)).fetchall()
+            tot = c.execute(
+                "SELECT COUNT(*) AS n, SUM(cost_micro) AS cost "
+                "FROM calls").fetchone()
+    except Exception:  # noqa: BLE001
+        return {"today": 0.0, "days": [], "total": 0.0}
+
+    import time as _t
+    today_str = _t.strftime("%Y-%m-%d")
+    out_days = []
+    today = 0.0
+    for r in rows:
+        amt = round((r["cost"] or 0) / 1e6, 4)
+        out_days.append({"date": r["day"], "amount": amt,
+                         "calls": r["n"] or 0})
+        if r["day"] == today_str:
+            today = amt
+
+    return {
+        "today": today,
+        "days": out_days,
+        "total": round((tot["cost"] or 0) / 1e6, 4),
+        "calls": tot["n"] or 0,
+    }
+
+
 @app.get("/api/spend")
 def spend_overview(days: int = 7):
-    """总览：今日、最近 N 天、所有任务的汇总。"""
+    """总览：今日、最近 N 天、所有任务的汇总。
+
+    金额以 usage.db 为准（明细账，可追溯），
+    任务分摊和预算告警仍用 spend.json（它记的是任务维度）。
+    """
     from ..core.spend import spend
 
     spend.load_budget_from_config()
-    daily = spend.daily_summary(days=days)
+    daily = _daily_from_usage(days=days)
+    budget = dict(spend.budget or {})
+    # 让预算判断也用同一个数，否则「累计 ¥26」但预算按 ¥14 判，会自相矛盾
+    budget["spent_yuan"] = daily.get("total", 0)
     jobs = []
     for jid in spend.all_jobs():
         j = spend.job_summary(jid)
@@ -2173,7 +2500,7 @@ def spend_overview(days: int = 7):
     return {
         "daily": daily,
         "jobs": jobs[:50],
-        "budget": spend.budget,
+        "budget": budget,
         "alerts": spend.check_alerts(),
     }
 
@@ -2276,12 +2603,12 @@ def alerts_clear(confirm_token: str = ""):
 
     ok, info = danger.consume(confirm_token, {})
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     n = alerts.stats().get("total", 0)
     ok, msg = alerts.clear()
-    danger.notify("alerts.clear", {}, {"msg": "清空 %d 条" % n})
-    danger.log("alerts.clear", {}, {"msg": "清空 %d 条" % n})
+    danger.notify("alerts.clear", {}, {"msg": f"清空 {n} 条"})
+    danger.log("alerts.clear", {}, {"msg": f"清空 {n} 条"})
     return {"ok": ok, "msg": msg}
 
 
@@ -2388,7 +2715,7 @@ def versions_script_rollback(name, chapter, version_id, payload: dict = Body(def
             ok, msg, cancelled = _cancel_all_running()
             if not ok:
                 raise HTTPException(409, {
-                    "detail": "取消任务失败：%s" % msg,
+                    "detail": f"取消任务失败：{msg}",
                     "cancelled": cancelled,
                 })
             chk.info["cancelled_jobs"] = cancelled
@@ -2412,7 +2739,7 @@ def versions_script_rollback(name, chapter, version_id, payload: dict = Body(def
     tok = (payload or {}).get("confirm_token") or ""
     ok, info = danger.consume(tok, params)
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     vm = VersionManager(_proj_dir(name), chapter=int(chapter))
     ok, msg = vm.rollback_script(version_id)
@@ -2454,7 +2781,7 @@ def versions_shot_choose(name, chapter, shot_id, payload: dict = Body(...)):
     tok = payload.get("confirm_token") or ""
     ok, info = danger.consume(tok, params)
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     vm = VersionManager(_proj_dir(name), chapter=int(chapter))
     ok, msg = vm.choose_shot_version(shot_id, ver, kind=kind)
@@ -2504,6 +2831,9 @@ def snapshots_restore(name, snapshot_dir, payload: dict = Body(default={})):
 
     ps = ProjectSnapshots(_proj_dir(name))
     manifest = ps.get(snapshot_dir)
+    # 这个接口的路径里没有 {chapter}，chapter 只能从请求体里拿。
+    # 之前这里直接用了一个不存在的 chapter 变量，一调就 NameError → 500。
+    chapter = (payload or {}).get("chapter")
     ch_dir = _chapter_dir(name, chapter) if isinstance(chapter, int) else None
     if ch_dir is None:
         ch_dir = _proj_dir(name) / "chapter_001"
@@ -2520,7 +2850,7 @@ def snapshots_restore(name, snapshot_dir, payload: dict = Body(default={})):
     tok = (payload or {}).get("confirm_token") or ""
     ok, info = danger.consume(tok, params)
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     ok, msg = ps.restore(snapshot_dir)
     if not ok:
@@ -2539,7 +2869,7 @@ def snapshots_delete(name, snapshot_dir, confirm_token: str = ""):
     params = {"project": name, "dir": snapshot_dir}
     ok, info = danger.consume(confirm_token, params)
     if not ok:
-        raise HTTPException(403, "需要确认：%s" % info)
+        raise HTTPException(403, f"需要确认：{info}")
 
     ps = ProjectSnapshots(_proj_dir(name))
     ok, msg = ps.delete(snapshot_dir)
@@ -2618,7 +2948,7 @@ def job_detail(job_id):
 
     # 补充这一集的实时数据（state / 成本 / 日志尾巴 / 产物）
     try:
-        ch = PROJECTS / j.project / ("chapter_%03d" % j.chapter)
+        ch = PROJECTS / j.project / (f"chapter_{j.chapter:03d}")
         if ch.exists():
             st = _read_json(ch / "state.json", {}) or {}
             items = st.get("items") or {}
@@ -2656,21 +2986,34 @@ def job_detail(job_id):
                     except Exception:  # noqa: BLE001
                         continue
 
-            video = ch / ("chapter_%03d.mp4" % j.chapter)
+            video = _chapter_video(ch, j.project, j.chapter)
             data["state_counts"] = counts
             data["by_stage"] = by_stage
             data["cost"] = cost.get("summary") or {}
             data["cost_records"] = (cost.get("records") or [])[-40:]
             data["todos"] = todos
             data["events"] = events
-            data["has_video"] = video.exists()
-            data["video_size"] = video.stat().st_size if video.exists() else 0
+            data["has_video"] = video is not None
+            data["video_size"] = video.stat().st_size if video is not None else 0
             data["has_report"] = (ch / "report.xlsx").exists()
             data["has_pack"] = (ch / "pack").exists()
     except Exception as exc:  # noqa: BLE001
         data["enrich_error"] = str(exc)
 
     return data
+
+
+@app.delete("/api/jobs/{job_id}")
+def delete_job(job_id: str):
+    """删除一条任务记录。
+
+    清理测试残留、删掉不想要的失败任务都走这里。
+    不直接改 _jobs.json 的原因：服务在跑时内存里的副本会把它覆盖回去。
+    """
+    ok, reason = manager.delete(job_id)
+    if not ok:
+        raise HTTPException(409 if "跑" in reason else 404, reason)
+    return {"ok": True, "deleted": job_id}
 
 
 @app.post("/api/jobs/{job_id}/cancel")
@@ -2685,18 +3028,17 @@ def delete_project(name, confirm: str = ""):
     """删除整个项目。必须带 confirm=项目名，防止误删。"""
     d = _proj_dir(name)
     if confirm != name:
-        raise HTTPException(400, "危险操作：需要 confirm=%s 才删除" % name)
+        raise HTTPException(400, f"危险操作：需要 confirm={name} 才删除")
 
-    from ..core import atomic
     # 不直接删，先移到 _trash/，7 天内可手工找回
     trash = PROJECTS / "_trash"
     trash.mkdir(parents=True, exist_ok=True)
     import time as _t
-    dest = trash / ("%s_%s" % (name, _t.strftime("%Y%m%d_%H%M%S")))
+    dest = trash / (f'{name}_{_t.strftime("%Y%m%d_%H%M%S")}')
     try:
         d.rename(dest)
     except OSError as exc:
-        raise HTTPException(500, "删除失败：%s" % exc)
+        raise HTTPException(500, f"删除失败：{exc}")
     return {"ok": True, "moved_to": str(dest.relative_to(PROJECTS))}
 
 
@@ -2705,16 +3047,16 @@ def delete_chapter(name, chapter, confirm: str = ""):
     d = _chapter_dir(name, chapter)
     num = int(chapter)
     if confirm != str(num):
-        raise HTTPException(400, "危险操作：需要 confirm=%d 才删除" % num)
+        raise HTTPException(400, f"危险操作：需要 confirm={num} 才删除")
 
     trash = _proj_dir(name) / "_trash"
     trash.mkdir(parents=True, exist_ok=True)
     import time as _t
-    dest = trash / ("%s_%s" % (d.name, _t.strftime("%Y%m%d_%H%M%S")))
+    dest = trash / (f'{d.name}_{_t.strftime("%Y%m%d_%H%M%S")}')
     try:
         d.rename(dest)
     except OSError as exc:
-        raise HTTPException(500, "删除失败：%s" % exc)
+        raise HTTPException(500, f"删除失败：{exc}")
     return {"ok": True, "moved_to": str(dest.relative_to(PROJECTS))}
 
 
@@ -2731,11 +3073,11 @@ def rename_project(name, payload: dict = Body(...)):
     src = _proj_dir(name)
     dst = PROJECTS / new
     if dst.exists():
-        raise HTTPException(400, "已存在同名项目：%s" % new)
+        raise HTTPException(400, f"已存在同名项目：{new}")
     try:
         src.rename(dst)
     except OSError as exc:
-        raise HTTPException(500, "重命名失败：%s" % exc)
+        raise HTTPException(500, f"重命名失败：{exc}")
     return {"ok": True, "name": new}
 
 
@@ -2751,13 +3093,13 @@ def export_project_info(name):
             num = int(num)
         except ValueError:
             continue
-        video = ch / ("chapter_%03d.mp4" % num)
+        video = _chapter_video(ch, name, num)
         cost = _read_json(ch / "cost.json", {}) or {}
         todos = _read_json(ch / "manual_todo" / "todos.json", []) or []
         rows.append({
             "chapter": num,
-            "video": video.exists(),
-            "size_mb": round(video.stat().st_size / 1048576, 2) if video.exists() else 0,
+            "video": video is not None,
+            "size_mb": round(video.stat().st_size / 1048576, 2) if video is not None else 0,
             "cost_yuan": (cost.get("summary") or {}).get("total_min_yuan"),
             "todos": len(todos),
         })
@@ -2766,28 +3108,8 @@ def export_project_info(name):
         "characters": list((mem.get("characters") or {}).keys()),
         "props": list((mem.get("props") or {}).keys()),
         "chapters": rows,
-        "total_cost": "%.4f" % sum(float(r["cost_yuan"] or 0) for r in rows),
+        "total_cost": f'{sum(float(r["cost_yuan"] or 0) for r in rows):.4f}',
     }
-    """把出错项的状态清掉，重新跑一轮（只补缺的）。"""
-    d = _chapter_dir(name, chapter)
-    st_path = d / "state.json"
-    st = _read_json(st_path, {}) or {}
-    items = st.get("items") or {}
-    n = 0
-    for k, v in items.items():
-        if v.get("status") in ("failed", "degraded", "unknown"):
-            v["status"] = "pending"
-            n += 1
-    if n:
-        from ..core import atomic
-        atomic.atomic_write_text(
-            st_path, json.dumps(st, ensure_ascii=False, indent=2))
-
-    job = manager.submit(name, chapter,
-                         stages=["image", "video", "audio", "bgm", "edit", "report"])
-    return {"ok": True, "reset": n, "job": job.to_dict()}
-
-
 @app.post("/api/projects/{name}/{chapter}/retry")
 def retry_failed(name, chapter):
     """把出错项的状态清掉，重新跑一轮（只补缺的）。"""
@@ -2819,7 +3141,7 @@ async def upload_manual(name, chapter, kind: str = "image",
     sub = {"image": "images", "video": "videos_ok", "audio": "audio",
            "script": ""}.get(kind)
     if sub is None:
-        raise HTTPException(400, "未知类型：%s" % kind)
+        raise HTTPException(400, f"未知类型：{kind}")
 
     ext = Path(file.filename or "").suffix.lower()
     allow = {
@@ -2829,12 +3151,12 @@ async def upload_manual(name, chapter, kind: str = "image",
         "script": {".json"},
     }[kind]
     if ext not in allow:
-        raise HTTPException(400, "不支持的格式：%s" % ext)
+        raise HTTPException(400, f"不支持的格式：{ext}")
 
     target_dir = d / "manual" / sub if sub else d / "manual"
     target_dir.mkdir(parents=True, exist_ok=True)
-    name_part = "script%s" % ext if kind == "script" else \
-        ("shot_%02d%s" % (int(shot), ext))
+    name_part = f"script{ext}" if kind == "script" else \
+        (f"shot_{int(shot):02d}{ext}")
     target = target_dir / name_part
 
     from ..core import atomic
@@ -2847,7 +3169,7 @@ async def upload_manual(name, chapter, kind: str = "image",
                                       "script": "json"}[kind])
     if not ok:
         tmp.unlink(missing_ok=True)
-        raise HTTPException(400, "文件校验失败：%s" % why)
+        raise HTTPException(400, f"文件校验失败：{why}")
 
     tmp.replace(target)
     return {"ok": True, "path": str(target.relative_to(PROJECTS))}
@@ -2855,6 +3177,90 @@ async def upload_manual(name, chapter, kind: str = "image",
 
 # ---------------------------------------------------------------- 记忆
 MEM_SECTIONS = ("characters", "props", "world", "visual", "production", "plot")
+
+
+@app.get("/api/audit/{name}/{chapter}")
+def get_audit(name, chapter: int):
+    """一次性返回这一集的全部质量审核结果。
+
+    三份报告分别来自不同机制，放在一起看才有意义：
+        consistency_report.json  像素指纹对基准（找出整体明暗异常）
+        cluster_audit.json       批内聚类（找出「和同批角色不像」的那几镜）
+        characters/ 目录         哪些角色有三视图、哪些只有单张
+
+    为什么合在一个接口返回：
+        前端要同时展示这三块，分三次请求既慢又容易拿到不一致的快照。
+        这里读的是同一时刻的磁盘文件，至少保证前后一致。
+    """
+    d = _proj_dir(name) / (f"chapter_{int(chapter):03d}")
+
+    consistency = _read_json(d / "consistency_report.json", None)
+    cluster = _read_json(d / "cluster_audit.json", None)
+
+    # 角色三视图状态
+    # 定妆照目录有两个可能的叫法：characters（新）和 chars（旧项目）
+    # 两边都要看，否则老项目会显示「角色数 0」。
+    chars = []
+    chars_dir = None
+    for cand in ("characters", "chars"):
+        p = d / cand
+        if p.exists():
+            chars_dir = p
+            break
+    if chars_dir is not None:
+        try:
+            from ..core.char_views import find_views, VIEW_SUFFIXES
+            seen = set()
+            # 1) 子目录形式的角色
+            for p in chars_dir.iterdir():
+                if p.is_dir():
+                    seen.add(p.name)
+            # 2) 平铺文件形式的角色（取文件名第一段）
+            for p in chars_dir.iterdir():
+                if not p.is_file():
+                    continue
+                if p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
+                    continue
+                stem = p.stem
+                # 跳过自动生成的拼图和对比图
+                if stem.endswith("_sheet") or stem.startswith("_"):
+                    continue
+                # 去掉 _三视图_front 之类的后缀
+                for suffix in VIEW_SUFFIXES:
+                    for sep in ("_三视图_", "_", " "):
+                        tag = sep + suffix
+                        if stem.endswith(tag):
+                            stem = stem[:-len(tag)]
+                            break
+                base = stem.split("_")[0]
+                if base:
+                    seen.add(base)
+
+            for cname in sorted(seen):
+                views = find_views(chars_dir, cname)
+                sheet = None
+                for cand in (chars_dir / cname / (f"{cname}_sheet.png"),
+                             chars_dir / (f"{cname}_sheet.png")):
+                    if cand.exists():
+                        sheet = cand
+                        break
+                chars.append({
+                    "name": cname,
+                    "dir": chars_dir.name,
+                    "views": sorted(views.keys()),
+                    "has_sheet": bool(sheet),
+                    "sheet_path": str(sheet) if sheet else "",
+                })
+        except Exception as exc:  # noqa: BLE001
+            chars = [{"error": str(exc)[:120]}]
+
+    return {
+        "project": name,
+        "chapter": chapter,
+        "consistency": consistency,
+        "cluster": cluster,
+        "characters": chars,
+    }
 
 
 @app.get("/api/memory/{name}")
@@ -2935,7 +3341,7 @@ def add_character(name, payload: dict = Body(...)):
 
     mem = mem_mod.Memory(path)
     if char in (mem.data.get("characters") or {}):
-        raise HTTPException(400, "角色「%s」已存在" % char)
+        raise HTTPException(400, f"角色「{char}」已存在")
 
     if path.exists():
         atomic.archive_stale(path, d / "history")
@@ -2984,7 +3390,7 @@ def add_prop(name, payload: dict = Body(...)):
 
     mem = mem_mod.Memory(path)
     if prop in (mem.data.get("props") or {}):
-        raise HTTPException(400, "道具「%s」已存在" % prop)
+        raise HTTPException(400, f"道具「{prop}」已存在")
 
     if path.exists():
         atomic.archive_stale(path, d / "history")
@@ -3061,7 +3467,7 @@ def chapter_story(name, chapter, shot: str = ""):
     if shot:
         rec = st.get_shot(shot)
         if not rec:
-            raise HTTPException(404, "没有 %s 的记录" % shot)
+            raise HTTPException(404, f"没有 {shot} 的记录")
         return {"name": name, "chapter": int(chapter),
                 "shot": shot, "record": rec}
 
@@ -3156,7 +3562,7 @@ def chapter_audit_read(name, chapter):
     try:
         data = json.loads(rp.read_text(encoding="utf-8"))
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(500, "报告解析失败：%r" % exc) from exc
+        raise HTTPException(500, f"报告解析失败：{exc!r}") from exc
     return {"exists": True, "path": str(rp), **data}
 
 
@@ -3173,7 +3579,7 @@ def plugins_list():
     for kind, names in snapshot.items():
         kinds[kind] = []
         for n in names:
-            errs = checks.get("%s/%s" % (kind, n), [])
+            errs = checks.get(f"{kind}/{n}", [])
             kinds[kind].append({"name": n, "ok": not errs, "errors": errs})
 
     total = sum(len(v) for v in kinds.values())
@@ -3249,7 +3655,7 @@ def radio_preview(payload: dict = Body(...)):
     try:
         rs = ext.RadioPipeline.from_dict(payload)
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(400, "电台稿解析失败：%r" % exc) from exc
+        raise HTTPException(400, f"电台稿解析失败：{exc!r}") from exc
 
     return {
         "script": rs.to_dict(),
@@ -3281,9 +3687,17 @@ EDITABLE = (
     "EDIT_EXPORT_PACK", "PROJECT_DISK_MAX_MB",
     # 画风
     "IMAGE_STYLE_SUFFIX",
+    # 电影调色强度：0 = 不调色（成片阶段能省 100 秒）
+    "GRADE_STRENGTH",
     # 云端模型
     "DOUBAO_IMAGE_MODEL", "DOUBAO_IMAGE_SIZE",
     "JIMENG_MODEL", "JIMENG_RESOLUTION", "JIMENG_DURATION",
+    # 本地出图模型切换（只在 IMAGE_PROVIDER=comfyui 时有意义）
+    #   sd15 → Counterfeit-V2.5 + hanfuSong LoRA，约 15 秒/张，风格细腻但构图弱
+    #   sdxl → Animagine XL 4.0，约 30 秒/张，特写/空镜/双人强得多
+    #   SDXL_HIRES → SDXL 出图后再 latent 放大 + 低 denoise 重采样，
+    #                多花约 50 秒换更实的细节（1080p 成片才看得出来）
+    "IMAGE_MODEL", "SDXL_HIRES",
     # 配音
     "VOLC_TTS_VOICE", "TTS_VOICE_WANBAI", "TTS_VOICE_LINYUE",
 )
@@ -3312,7 +3726,7 @@ def manual_pending_file(project: str = "", chapter: int = 1,
     if Path(file).name != file:
         raise HTTPException(400, "文件名不允许带路径")
 
-    ch_dir = PROJECTS / project / ("chapter_%03d" % int(chapter))
+    ch_dir = PROJECTS / project / (f"chapter_{int(chapter):03d}")
     p = ch_dir / "manual" / "_待确认" / file
     if not p.exists() or not p.is_file():
         raise HTTPException(404, "文件不存在")
@@ -3334,7 +3748,7 @@ def manual_pending(project: str = "", chapter: int = 1):
     if not project:
         raise HTTPException(400, "缺少项目名")
 
-    ch_dir = PROJECTS / project / ("chapter_%03d" % int(chapter))
+    ch_dir = PROJECTS / project / (f"chapter_{int(chapter):03d}")
     pending_dir = ch_dir / "manual" / "_待确认"
     img_dir = ch_dir / "images"
 
@@ -3427,7 +3841,6 @@ def manual_claim(payload: dict = Body(...)):
     请求：{"project": "...", "chapter": 1, "file": "乱名.png",
            "shot": 5, "kind": "auto", "line": 1}
     """
-    import re
     import shutil as _sh
 
     project = str(payload.get("project") or "").strip()
@@ -3448,7 +3861,7 @@ def manual_claim(payload: dict = Body(...)):
     if shot <= 0 or shot > 999:
         raise HTTPException(400, "镜号范围 1-999")
 
-    ch_dir = PROJECTS / project / ("chapter_%03d" % chapter)
+    ch_dir = PROJECTS / project / (f"chapter_{chapter:03d}")
     src = ch_dir / "manual" / "_待确认" / filename
     if not src.exists():
         raise HTTPException(404, "文件不存在")
@@ -3465,25 +3878,25 @@ def manual_claim(payload: dict = Body(...)):
             kind = "audio"
 
     if kind == "image":
-        dst = ch_dir / "manual" / "images" / ("shot_%02d%s" % (shot, ext))
+        dst = ch_dir / "manual" / "images" / (f"shot_{shot:02d}{ext}")
     elif kind == "video":
-        dst = ch_dir / "manual" / "videos_ok" / ("shot_%02d%s" % (shot, ext))
+        dst = ch_dir / "manual" / "videos_ok" / (f"shot_{shot:02d}{ext}")
     else:
         dst = ch_dir / "manual" / "audio" / (
-            "s%02d_%02d%s" % (shot, line, ext))
+            f"s{shot:02d}_{line:02d}{ext}")
 
     dst.parent.mkdir(parents=True, exist_ok=True)
 
     if dst.exists():
-        raise HTTPException(409, "目标已存在：%s" % dst.name)
+        raise HTTPException(409, f"目标已存在：{dst.name}")
 
     try:
         _sh.move(str(src), str(dst))
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(500, "移动失败：%r" % exc)
+        raise HTTPException(500, f"移动失败：{exc!r}")
 
     return {"ok": True, "moved_to": str(dst),
-            "rel": "%s/%s" % (dst.parent.name, dst.name)}
+            "rel": f"{dst.parent.name}/{dst.name}"}
 
 
 @app.post("/api/manual/pending/clear")
@@ -3500,7 +3913,7 @@ def manual_pending_clear(payload: dict = Body(...)):
     except (TypeError, ValueError):
         raise HTTPException(400, "集数必须是数字")
 
-    ch_dir = PROJECTS / project / ("chapter_%03d" % chapter)
+    ch_dir = PROJECTS / project / (f"chapter_{chapter:03d}")
     pending = ch_dir / "manual" / "_待确认"
 
     if not pending.exists():
@@ -3550,7 +3963,7 @@ def organize_manual(payload: dict = Body(...)):
 
     dry = bool(payload.get("dry", False))
 
-    ch_dir = PROJECTS / project / ("chapter_%03d" % chapter)
+    ch_dir = PROJECTS / project / (f"chapter_{chapter:03d}")
     if not ch_dir.exists():
         raise HTTPException(404, "项目不存在")
 
@@ -3564,8 +3977,7 @@ def organize_manual(payload: dict = Body(...)):
     files = [f for f in inbox.iterdir() if f.is_file()]
     if not files:
         return {"ok": True, "moved": 0, "conflicts": 0, "pending": 0,
-                "detail": "inbox 是空的，把文件拖进 %s 再试"
-                          % str(inbox)}
+                "detail": f"inbox 是空的，把文件拖进 {str(inbox)} 再试"}
 
     EXT_MAP = {
         ".png": "images", ".jpg": "images", ".jpeg": "images",
@@ -3624,7 +4036,7 @@ def organize_manual(payload: dict = Body(...)):
                 n = 2
                 while dst.exists():
                     dst = manual / "_待确认" / (
-                        "%s_%d%s" % (f.stem, n, f.suffix))
+                        f"{f.stem}_{n}{f.suffix}")
                     n += 1
                 try:
                     _sh.move(str(f), str(dst))
@@ -3637,9 +4049,9 @@ def organize_manual(payload: dict = Body(...)):
 
         if target == "audio":
             ln = _line(f.name)
-            newname = "s%02d_%02d%s" % (shot, ln, ext)
+            newname = f"s{shot:02d}_{ln:02d}{ext}"
         else:
-            newname = "shot_%02d%s" % (shot, ext)
+            newname = f"shot_{shot:02d}{ext}"
 
         dst = manual / target / newname
         if dst.exists():
@@ -3647,21 +4059,20 @@ def organize_manual(payload: dict = Body(...)):
             n = 2
             while dst.exists():
                 dst = manual / target / (
-                    "%s_%d%s" % (Path(newname).stem, n, ext))
+                    f"{Path(newname).stem}_{n}{ext}")
                 n += 1
 
         if dry:
-            details.append({"file": f.name, "result": "会移到 %s/%s"
-                            % (target, dst.name)})
+            details.append({"file": f.name, "result": f"会移到 {target}/{dst.name}"})
         else:
             try:
                 _sh.move(str(f), str(dst))
                 moved += 1
                 details.append({"file": f.name,
-                                "result": "%s/%s" % (target, dst.name)})
+                                "result": f"{target}/{dst.name}"})
             except Exception as exc:  # noqa: BLE001
                 details.append({"file": f.name,
-                                "result": "失败：%s" % str(exc)[:60]})
+                                "result": f"失败：{str(exc)[:60]}"})
 
     return {"ok": True, "moved": moved, "conflicts": conflicts,
             "pending": pending, "dry": dry,
@@ -3674,7 +4085,7 @@ def manual_inbox(project: str = "", chapter: int = 1):
     if not project:
         raise HTTPException(400, "缺少项目名")
 
-    ch_dir = PROJECTS / project / ("chapter_%03d" % int(chapter))
+    ch_dir = PROJECTS / project / (f"chapter_{int(chapter):03d}")
     inbox = ch_dir / "manual" / "_inbox"
 
     if not inbox.exists():
@@ -3706,10 +4117,9 @@ def export_pack_api(payload: dict = Body(...)):
     except (TypeError, ValueError):
         raise HTTPException(400, "集数必须是数字")
 
-    chapter_dir = PROJECTS / project / ("chapter_%03d" % chapter)
+    chapter_dir = PROJECTS / project / (f"chapter_{chapter:03d}")
     if not chapter_dir.exists():
-        raise HTTPException(404, "项目不存在：%s 第 %d 集"
-                            % (project, chapter))
+        raise HTTPException(404, f"项目不存在：{project} 第 {chapter} 集")
 
     try:
         return export_pack(
@@ -3718,7 +4128,7 @@ def export_pack_api(payload: dict = Body(...)):
             with_video=bool(payload.get("with_video", True)),
         )
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(500, "导出失败：%r" % exc)
+        raise HTTPException(500, f"导出失败：{exc!r}")
 
 
 @app.get("/api/pack/download/{project}/{chapter}")
@@ -3726,7 +4136,7 @@ def download_pack(project: str, chapter: int):
     """下载已导出的素材包 zip。"""
     from fastapi.responses import FileResponse
 
-    base = PROJECTS / project / ("chapter_%03d" % chapter)
+    base = PROJECTS / project / (f"chapter_{chapter:03d}")
     zips = sorted(base.glob("素材包_*.zip"))
     if not zips:
         raise HTTPException(404, "素材包不存在，请先导出")
@@ -3785,15 +4195,13 @@ def set_style(payload: dict = Body(...)):
     presets = getattr(config, "IMAGE_STYLE_PRESETS", {})
     if preset:
         if preset not in presets:
-            raise HTTPException(400, "未知画风：%s（可选 %s）"
-                                % (preset, " / ".join(presets)))
+            raise HTTPException(400, f'未知画风：{preset}（可选 {" / ".join(presets)}）')
         suffix = presets[preset]
 
     suffix = (suffix or "").strip()
     # 长度限制，避免拼出超长 prompt
     if len(suffix) > 300:
-        raise HTTPException(400, "画风描述最多 300 字（给了 %d）"
-                            % len(suffix))
+        raise HTTPException(400, f"画风描述最多 300 字（给了 {len(suffix)}）")
 
     env_path = Path(config.ROOT) / ".env"
     lines = []
@@ -3805,12 +4213,12 @@ def set_style(payload: dict = Body(...)):
     for ln in lines:
         key = ln.split("=", 1)[0].strip() if "=" in ln else ""
         if key == "IMAGE_STYLE_SUFFIX" and not ln.lstrip().startswith("#"):
-            out.append("IMAGE_STYLE_SUFFIX=%s" % suffix)
+            out.append(f"IMAGE_STYLE_SUFFIX={suffix}")
             seen = True
         else:
             out.append(ln)
     if not seen:
-        out.append("IMAGE_STYLE_SUFFIX=%s" % suffix)
+        out.append(f"IMAGE_STYLE_SUFFIX={suffix}")
 
     from ..core import atomic
     atomic.atomic_write_text(env_path, "\n".join(out) + "\n")
@@ -3835,13 +4243,13 @@ def set_settings(payload: dict = Body(...)):
     for ln in lines:
         key = ln.split("=", 1)[0].strip() if "=" in ln else ""
         if key in values and not ln.lstrip().startswith("#"):
-            out.append("%s=%s" % (key, values[key]))
+            out.append(f"{key}={values[key]}")
             seen.add(key)
         else:
             out.append(ln)
     for k, v in values.items():
         if k not in seen:
-            out.append("%s=%s" % (k, v))
+            out.append(f"{k}={v}")
 
     from ..core import atomic
     atomic.atomic_write_text(env_path, "\n".join(out) + "\n")
@@ -3865,6 +4273,32 @@ def set_settings(payload: dict = Body(...)):
             "note": "部分配置需重启服务生效"}
 
 
+# ---------------------------------------------------------------- 备份
+@app.post("/api/backup")
+def create_backup():
+    """手动做一次备份（账本 + 关键 JSON）。"""
+    from ..core import backup
+
+    r = backup.backup_now(tag="manual")
+    if not r.get("ok"):
+        raise HTTPException(500, "备份失败")
+    return r
+
+
+@app.get("/api/backup")
+def list_backups():
+    """列出已有备份。"""
+    from ..core import backup
+
+    items = backup.list_backups()
+    return {
+        "count": len(items),
+        "items": items,
+        "root": str(backup.BACKUP_ROOT),
+        "keep": backup.KEEP,
+    }
+
+
 # ---------------------------------------------------------------- 媒体
 THUMB_CACHE = PROJECTS.parent / ".cache" / "thumbs"
 THUMB_WIDTH = 320
@@ -3876,7 +4310,7 @@ def _thumb_for(src: Path):
     try:
         from PIL import Image
         st = src.stat()
-        key = "%s_%d_%d.jpg" % (src.stem, int(st.st_mtime), THUMB_WIDTH)
+        key = f"{src.stem}_{int(st.st_mtime)}_{THUMB_WIDTH}.jpg"
         # 目录层级也带上，避免不同项目同名冲突
         sub = src.parent.parent.name + "_" + src.parent.name
         dst = THUMB_CACHE / sub / key

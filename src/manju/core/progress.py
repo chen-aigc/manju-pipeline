@@ -36,9 +36,8 @@
 """
 import threading
 import time
-from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 
 MAX_LOGS_PER_ITEM = 20
@@ -249,7 +248,7 @@ class ProgressTracker:
     def log(self, job_id, message, stage=None, item=None):
         """记录一条日志（会同时写到 job 和对应 item）。"""
         ts = time.strftime("%H:%M:%S")
-        line = "[%s] %s" % (ts, message)
+        line = f"[{ts}] {message}"
         with self._lock:
             j = self._jobs.get(job_id)
             if not j:

@@ -21,6 +21,14 @@
     s = spend.shot_summary("job123", "shot_017")   # {"total": 1.50, "breakdown": {...}}
     a = spend.job_summary("job123")
     alerts = spend.check_alerts()
+
+和 usage.db 的分工（重要）：
+    界面上的「今日花费 / 累计花费 / 按天明细」已经改成从 usage.db 读，
+    因为那边是逐条明细、能追溯到具体调用，不含「未知成本的上限估算」，
+    数字更准。这个模块现在主要负责三件事：
+        1. 任务/镜头维度的成本分摊（job_summary / shot_summary）
+        2. 预算告警（check_alerts）
+        3. 日限额检查（daily_summary 还被 /api/alerts 用，别删）
 """
 import json
 from .store import JsonStore
@@ -28,7 +36,7 @@ import threading
 import time
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict
 
 
 class SpendTracker:
@@ -58,86 +66,69 @@ class SpendTracker:
         }) if self.store_path else None
         self._load()
 
-    # ---------------- 记录 ----------------
+    # ---------------- 记录（已废弃）----------------
     def add_shot_cost(self, job_id, shot_id, kind, amount):
-        """记一笔成本。
+        """空操作，保留只为兼容老调用。
 
-        Args:
-            job_id:  任务 id
-            shot_id: 镜头 id（如 shot_017）
-            kind:    类型（image / video / audio / bgm / edit）
-            amount:  金额（元）
+        账本已经合并到 usage.db：编排器在 _record() 里调
+        usage_db.record(stage=..., job_id=..., shot=..., cost_micro=...) 时
+        就把这笔账连同任务/镜头/阶段维度一起写进去了，
+        这里再写一遍 spend.json 就是重复记账（两本账会越差越远）。
         """
-        self._load()
-        if not amount or amount <= 0:
-            return
-        with self._lock:
-            self._shots[job_id][shot_id][kind] += float(amount)
-            self._jobs[job_id][kind] += float(amount)
-            today = time.strftime("%Y-%m-%d")
-            self._daily[today] += float(amount)
-            self._save()
+        return
 
     def add_job_cost(self, job_id, kind, amount):
-        """记一笔不属于具体镜头的成本（如剧本、审计）。"""
-        self._load()
-        if not amount or amount <= 0:
-            return
-        with self._lock:
-            self._jobs[job_id][kind] += float(amount)
-            today = time.strftime("%Y-%m-%d")
-            self._daily[today] += float(amount)
-            self._save()
+        """空操作，保留只为兼容老调用。原因见 add_shot_cost。"""
+        return
 
-    # ---------------- 查询 ----------------
+    # ---------------- 查询（统一走 usage.db）----------------
+    @staticmethod
+    def _shot_num(shot_id):
+        """'shot_017' → 17。解析不了返回 None。"""
+        try:
+            return int(str(shot_id).replace("shot_", "").lstrip("0") or 0)
+        except Exception:  # noqa: BLE001
+            return None
+
     def shot_summary(self, job_id, shot_id):
-        """单镜头成本。"""
-        self._load()
-        with self._lock:
-            d = dict(self._shots.get(job_id, {}).get(shot_id, {}))
-        total = sum(d.values())
+        """单镜头成本（从 usage.db 聚合）。"""
+        from . import usage_db
+
+        n = self._shot_num(shot_id)
+        d = usage_db.summary_by_shot(job_id, n) if n is not None else {}
         return {
             "shot_id": shot_id,
-            "total": round(total, 4),
-            "breakdown": {k: round(v, 4) for k, v in d.items()},
+            "total": round(float(d.get("total_yuan") or 0), 4),
+            "breakdown": d.get("breakdown") or {},
         }
 
     def job_summary(self, job_id):
-        """单任务成本。"""
-        self._load()
-        with self._lock:
-            d = dict(self._jobs.get(job_id, {}))
-            shots = self._shots.get(job_id, {})
-            shot_totals = {sid: round(sum(k.values()), 4)
-                           for sid, k in shots.items()}
-        total = sum(d.values())
+        """单任务成本（从 usage.db 聚合）。"""
+        from . import usage_db
+
+        d = usage_db.summary_by_job(job_id)
+        shots = usage_db.shot_totals_for_job(job_id)
+        total = float(d.get("total_yuan") or 0)
         return {
             "job_id": job_id,
             "total": round(total, 4),
-            "breakdown": {k: round(v, 4) for k, v in d.items()},
-            "shot_count": len(shot_totals),
-            "shots": shot_totals,
-            "avg_per_shot": round(total / len(shot_totals), 4)
-                            if shot_totals else 0.0,
+            "breakdown": d.get("breakdown") or {},
+            "shot_count": len(shots),
+            "shots": shots,
+            "avg_per_shot": round(total / len(shots), 4) if shots else 0.0,
         }
 
     def daily_summary(self, days=7):
-        """最近 N 天。"""
-        self._load()
-        with self._lock:
-            items = sorted(self._daily.items(), reverse=True)[:days]
-        return {
-            "today": round(self._daily.get(time.strftime("%Y-%m-%d"), 0), 4),
-            "days": [{"date": d, "amount": round(a, 4)} for d, a in items],
-            "total": round(sum(a for _, a in items), 4),
-        }
+        """最近 N 天（从 usage.db 聚合）。"""
+        from . import usage_db
+
+        return usage_db.summary_by_day(days)
 
     def all_jobs(self):
-        self._load()
-        with self._lock:
-            return sorted(self._jobs.keys())
+        """有过花费记录的任务 id（从 usage.db 查）。"""
+        from . import usage_db
 
-    # ---------------- 告警 ----------------
+        return usage_db.distinct_jobs()
     def set_budget(self, per_shot=0, per_job=0, daily=0, vram_mb=0):
         self._load()
         with self._lock:
@@ -186,8 +177,7 @@ class SpendTracker:
                     "kind": "per_shot",
                     "value": s["total"],
                     "limit": b["per_shot"],
-                    "msg": "镜头 %s 成本 ¥%.3f 超过阈值 ¥%.3f"
-                           % (shot_id, s["total"], b["per_shot"]),
+                    "msg": f'镜头 {shot_id} 成本 ¥{s["total"]:.3f} 超过阈值 ¥{b["per_shot"]:.3f}',
                 })
 
         # 2. 单任务
@@ -199,8 +189,7 @@ class SpendTracker:
                     "kind": "per_job",
                     "value": j["total"],
                     "limit": b["per_job"],
-                    "msg": "任务 %s 累计 ¥%.3f 超过阈值 ¥%.3f"
-                           % (job_id, j["total"], b["per_job"]),
+                    "msg": f'任务 {job_id} 累计 ¥{j["total"]:.3f} 超过阈值 ¥{b["per_job"]:.3f}',
                 })
 
         # 3. 日累计
@@ -212,8 +201,7 @@ class SpendTracker:
                     "kind": "daily",
                     "value": round(today, 4),
                     "limit": b["daily"],
-                    "msg": "今日累计 ¥%.3f 超过阈值 ¥%.3f"
-                           % (today, b["daily"]),
+                    "msg": f'今日累计 ¥{today:.3f} 超过阈值 ¥{b["daily"]:.3f}',
                 })
 
         # 4. 显存
@@ -224,8 +212,7 @@ class SpendTracker:
                     "kind": "vram",
                     "value": round(vram_mb, 1),
                     "limit": b["vram_mb"],
-                    "msg": "显存占用 %.0f MB 超过阈值 %.0f MB"
-                           % (vram_mb, b["vram_mb"]),
+                    "msg": f'显存占用 {vram_mb:.0f} MB 超过阈值 {b["vram_mb"]:.0f} MB',
                 })
 
         return alerts

@@ -44,12 +44,11 @@ import hashlib
 from .store import JsonStore
 import hmac
 import json
-import os
 import secrets
 import threading
 import time
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict
 
 
 # ---------------------------------------------------------------- 权限定义
@@ -142,10 +141,9 @@ def validate_password(password, username=""):
     if not isinstance(password, str):
         return False, "密码必须是文本"
     if len(password) < MIN_PASSWORD_LEN:
-        return False, "密码至少 %d 位（当前 %d 位）" % (
-            MIN_PASSWORD_LEN, len(password))
+        return False, f"密码至少 {MIN_PASSWORD_LEN} 位（当前 {len(password)} 位）"
     if len(password) > MAX_PASSWORD_LEN:
-        return False, "密码不能超过 %d 位" % MAX_PASSWORD_LEN
+        return False, f"密码不能超过 {MAX_PASSWORD_LEN} 位"
 
     low = password.lower()
 
@@ -309,8 +307,8 @@ class AuthManager:
                 print("=" * 62)
                 print("[鉴权] 首次启动，已创建默认管理员")
                 print("       用户名: admin")
-                print("       密码  : %s" % pw)
-                print("       （请登录后立即修改）" % ())
+                print(f"       密码  : {pw}")
+                print(f"       （请登录后立即修改）")
                 print("=" * 62)
 
     # ---------------- 存储 ----------------
@@ -355,7 +353,7 @@ class AuthManager:
             })
             return
         except Exception as exc:  # noqa: BLE001
-            print("[auth] 保存失败：%r" % exc)
+            print(f"[auth] 保存失败：{exc!r}")
             return
         try:
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
@@ -408,7 +406,7 @@ class AuthManager:
         if not name:
             return False, "用户名不能为空"
         if role not in ROLES:
-            return False, "未知角色：%s（可选：%s）" % (role, ", ".join(ROLES))
+            return False, f'未知角色：{role}（可选：{", ".join(ROLES)}）'
         if not force:
             ok, why = validate_password(password, username=name)
             if not ok:
@@ -417,10 +415,10 @@ class AuthManager:
             return False, "密码至少 6 位"
         with self._lock:
             if name in self.users:
-                return False, "用户已存在：%s" % name
+                return False, f"用户已存在：{name}"
             self._add_user_locked(name, password, role, display, must_change)
             self._save_locked()
-        return True, "已创建用户 %s（%s）" % (name, role)
+        return True, f"已创建用户 {name}（{role}）"
 
     def update_user(self, name, **fields):
         """改用户属性（role / display / disabled）。"""
@@ -428,14 +426,14 @@ class AuthManager:
         with self._lock:
             u = self.users.get(name)
             if not u:
-                return False, "用户不存在：%s" % name
+                return False, f"用户不存在：{name}"
             for k in ("role", "display", "disabled", "must_change"):
                 if k in fields:
                     if k == "role" and fields[k] not in ROLES:
-                        return False, "未知角色：%s" % fields[k]
+                        return False, f"未知角色：{fields[k]}"
                     u[k] = fields[k]
             self._save_locked()
-        return True, "已更新 %s" % name
+        return True, f"已更新 {name}"
 
     def delete_user(self, name):
         self._sync_before()
@@ -443,7 +441,7 @@ class AuthManager:
             if name == "admin":
                 return False, "不能删除 admin"
             if name not in self.users:
-                return False, "用户不存在：%s" % name
+                return False, f"用户不存在：{name}"
             del self.users[name]
             # 清掉该用户所有会话并吊销
             dead = [k for k, v in self.sessions.items()
@@ -452,7 +450,7 @@ class AuthManager:
                 self._revoked.add(k)
                 self.sessions.pop(k, None)
             self._save_locked()
-        return True, "已删除 %s" % name
+        return True, f"已删除 {name}"
 
     def set_password(self, name, new_password, force=False):
         """改密码。force=True 时跳过强度校验（仅用于初始迁移）。"""
@@ -466,7 +464,7 @@ class AuthManager:
         with self._lock:
             u = self.users.get(name)
             if not u:
-                return False, "用户不存在：%s" % name
+                return False, f"用户不存在：{name}"
             h, salt, it = _hash_password(new_password)
             u.update({"hash": h, "salt": salt, "iter": it,
                       "must_change": False,
@@ -478,7 +476,7 @@ class AuthManager:
                 self._revoked.add(k)
                 self.sessions.pop(k, None)
             self._save_locked()
-        return True, "已修改 %s 的密码" % name
+        return True, f"已修改 {name} 的密码"
 
     def list_users(self):
         """列出用户（不含密码哈希）。"""
@@ -669,6 +667,13 @@ def make_auth():
         # 从配置读 token 有效期
         ttl = int(getattr(config, "AUTH_TOKEN_TTL_HOURS", 168) or 168)
         a.token_ttl = ttl * 3600
+
+        # 鉴权开关：.env 里显式填了就以 .env 为准（强制覆盖），
+        # 没填（None）就沿用 _users.json 里存的值 —— 这样 Web 端的
+        # 开关按钮才能生效，同时部署时又能靠 .env 一键定死。
+        forced = getattr(config, "AUTH_ENABLED", None)
+        if forced is not None and bool(a.enabled()) != bool(forced):
+            a.set_enabled(bool(forced))
         return a
     except Exception:  # noqa: BLE001
         return AuthManager(None)

@@ -55,7 +55,7 @@ class Cost:
     amount_si 为 None 表示未知；此时 est_min_si / est_max_si 给区间。
     """
 
-    __slots__ = ("amount_si", "source", "detail", "est_min_si", "est_max_si")
+    __slots__ = ("amount_si", "detail", "est_max_si", "est_min_si", "source")
 
     def __init__(self, amount_si=None, source=CostSource.UNIT_PRICE,
                  detail=None, est_min_si=None, est_max_si=None):
@@ -117,8 +117,8 @@ class Cost:
 
     def __repr__(self):
         if self.amount_si is None:
-            return "<Cost unknown %s~%s丝>" % (self.est_min_si, self.est_max_si)
-        return "<Cost %s元 %s>" % (fmt_yuan(self.amount_si), self.source.value)
+            return f"<Cost unknown {self.est_min_si}~{self.est_max_si}丝>"
+        return f"<Cost {fmt_yuan(self.amount_si)}元 {self.source.value}>"
 
 
 class CostLedger:
@@ -189,17 +189,14 @@ class CostLedger:
     def text(self):
         lines = ["本集成本"]
         for stage, si in sorted(self.by_stage.items()):
-            lines.append("  %-6s %s 元" % (stage, fmt_yuan(si)))
+            lines.append(f"  {stage:<6} {fmt_yuan(si)} 元")
         if self.has_unknown:
-            lines.append("  未知   %d 次调用  可能 %s ~ %s 元" % (
-                self.unknown_count,
-                fmt_yuan(self.unknown_min_si), fmt_yuan(self.unknown_max_si)))
+            lines.append(f"  未知   {self.unknown_count} 次调用  可能 {fmt_yuan(self.unknown_min_si)} ~ {fmt_yuan(self.unknown_max_si)} 元")
             lines.append("  ─────────────────────")
-            lines.append("  合计   %s ~ %s 元" % (
-                fmt_yuan(self.total_min_si), fmt_yuan(self.total_max_si)))
+            lines.append(f"  合计   {fmt_yuan(self.total_min_si)} ~ {fmt_yuan(self.total_max_si)} 元")
         else:
             lines.append("  ─────────────────────")
-            lines.append("  合计   %s 元" % fmt_yuan(self.known_si))
+            lines.append(f"  合计   {fmt_yuan(self.known_si)} 元")
         return "\n".join(lines)
 
 

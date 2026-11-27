@@ -43,10 +43,10 @@ def audit_and_fix(orch, script: Dict[str, Any],
     shots = []
     for s in (script.get("shots") or []):
         idx = int(s.get("index") or 0)
-        for cand in (img_dir / ("shot_%02d.png" % idx),
-                     img_dir / ("shot_%03d.png" % idx)):
+        for cand in (img_dir / (f"shot_{idx:02d}.png"),
+                     img_dir / (f"shot_{idx:03d}.png")):
             if cand.exists():
-                shots.append({"id": "shot_%02d" % idx,
+                shots.append({"id": f"shot_{idx:02d}",
                               "path": str(cand)})
                 break
 
@@ -82,8 +82,7 @@ def audit_and_fix(orch, script: Dict[str, Any],
         return {"checked": len(shots), "redo": 0, "failed": 0,
                 "outliers": []}
 
-    print("[一致] 发现 %d 个离群镜头：%s"
-          % (len(outliers), ", ".join("%02d" % i for i in outliers)))
+    print(f'[一致] 发现 {len(outliers)} 个离群镜头：{", ".join(f"{i:02d}" for i in outliers)}')
 
     # 重做
     redone = 0
@@ -107,13 +106,13 @@ def audit_and_fix(orch, script: Dict[str, Any],
             ok = _redo_one(orch, ip, script, shot)
             if ok:
                 redone += 1
-                print("  ✅ 镜 %02d 已重做" % idx)
+                print(f"  ✅ 镜 {idx:02d} 已重做")
             else:
                 failed += 1
-                print("  ❌ 镜 %02d 重做失败" % idx)
+                print(f"  ❌ 镜 {idx:02d} 重做失败")
         except Exception as exc:  # noqa: BLE001
             failed += 1
-            print("  ❌ 镜 %02d 重做出错：%s" % (idx, str(exc)[:100]))
+            print(f"  ❌ 镜 {idx:02d} 重做出错：{str(exc)[:100]}")
 
     return {"checked": len(shots), "redo": redone, "failed": failed,
             "outliers": outliers}
@@ -131,13 +130,13 @@ def _redo_one(orch, ip, script, shot) -> bool:
 
     style = (getattr(config, "IMAGE_STYLE_SUFFIX", "") or "").strip()
     if style and style not in pos:
-        pos = "%s，%s" % (pos.rstrip("，,。. "), style)
+        pos = f'{pos.rstrip("，,。. ")}，{style}'
 
     try:
         from .scene_style import build_scene_clause
         clause = build_scene_clause(script, shot)
         if clause and clause not in pos:
-            pos = "%s，%s" % (pos.rstrip("，,。. "), clause)
+            pos = f'{pos.rstrip("，,。. ")}，{clause}'
     except Exception:  # noqa: BLE001
         pass
 
@@ -149,7 +148,7 @@ def _redo_one(orch, ip, script, shot) -> bool:
             refs.append(p)
     refs = refs[:3]
 
-    out = orch.chapter_dir / "images" / ("shot_%02d.png" % idx)
+    out = orch.chapter_dir / "images" / (f"shot_{idx:02d}.png")
 
     ip.config.update({
         "out_path": str(out),
@@ -163,5 +162,5 @@ def _redo_one(orch, ip, script, shot) -> bool:
                           ref_image=(refs if refs else None))
         return bool(res and Path(res.path).exists())
     except Exception as exc:  # noqa: BLE001
-        print("    重做异常：%s" % str(exc)[:120])
+        print(f"    重做异常：{str(exc)[:120]}")
         return False

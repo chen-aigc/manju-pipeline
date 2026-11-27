@@ -26,7 +26,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 
 def scene_style(script: Dict[str, Any], scene_name: str) -> str:
@@ -78,7 +78,7 @@ def build_scene_clause(script: Dict[str, Any], shot: Dict[str, Any]) -> str:
     style = scene_style(script, scene)
     if not style:
         return ""
-    return "场景色调统一为：%s" % style
+    return f"场景色调统一为：{style}"
 
 
 def normalize_scenes(script: Dict[str, Any]) -> Dict[str, Any]:

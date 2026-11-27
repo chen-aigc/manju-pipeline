@@ -33,7 +33,6 @@ import json
 import shutil
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
 
 
 # ---------------------------------------------------------------- 工具
@@ -95,13 +94,13 @@ class FileVersions:
 
         stamp = _ts()
         ext = self.path.suffix
-        stem = "%s_%s" % (stamp, _safe_name(reason or "auto"))
+        stem = f'{stamp}_{_safe_name(reason or "auto")}'
         target = self.history_dir / (stem + ext)
 
         # 防重名
         n = 1
         while target.exists():
-            target = self.history_dir / ("%s_%d%s" % (stem, n, ext))
+            target = self.history_dir / (f"{stem}_{n}{ext}")
             n += 1
 
         shutil.copy2(self.path, target)
@@ -147,16 +146,16 @@ class FileVersions:
         """回滚到指定版本。"""
         v = self.get(version_id)
         if not v:
-            return False, "版本不存在：%s" % version_id
+            return False, f"版本不存在：{version_id}"
         src = self.history_dir / v["file"]
         if not src.exists():
-            return False, "版本文件丢失：%s" % v["file"]
+            return False, f'版本文件丢失：{v["file"]}'
 
         if keep_current and self.path.exists():
-            self.archive("回滚前备份", note="回滚到 %s" % version_id)
+            self.archive("回滚前备份", note=f"回滚到 {version_id}")
 
         shutil.copy2(src, self.path)
-        return True, "已回滚到 %s（%s）" % (version_id, v.get("reason", ""))
+        return True, f'已回滚到 {version_id}（{v.get("reason", "")}）'
 
     def read(self, version_id):
         """读某版本内容（文本文件）。"""
@@ -224,21 +223,21 @@ class ShotVersions:
                 n = len(existing) + 1
 
         stamp = time.strftime("%Y%m%d_%H%M%S")
-        name = "v%03d_%s" % (n, stamp)
+        name = f"v{n:03d}_{stamp}"
         if seed is not None:
-            name += "_seed%s" % seed
+            name += f"_seed{seed}"
         target = d / (name + self.ext)
 
         # 防重名
         k = 1
         while target.exists():
-            target = d / ("%s_%d%s" % (name, k, self.ext))
+            target = d / (f"{name}_{k}{self.ext}")
             k += 1
 
         shutil.copy2(src, target)
 
         meta = {
-            "version": "v%03d" % n,
+            "version": f"v{n:03d}",
             "file": target.name,
             "reason": reason,
             "seed": seed,
@@ -275,12 +274,12 @@ class ShotVersions:
         versions = self.list(shot_id)
         hit = [v for v in versions if v.get("version") == version]
         if not hit:
-            return False, "版本不存在：%s" % version
+            return False, f"版本不存在：{version}"
         (d / "chosen.json").write_text(
             json.dumps({"chosen": version,
                         "ts": time.strftime("%Y-%m-%dT%H:%M:%S")},
                        ensure_ascii=False, indent=2), encoding="utf-8")
-        return True, "已选用 %s" % version
+        return True, f"已选用 {version}"
 
     def chosen(self, shot_id):
         d = self._shot_dir(shot_id)
@@ -298,13 +297,13 @@ class ShotVersions:
         versions = self.list(shot_id)
         hit = [v for v in versions if v.get("version") == version]
         if not hit:
-            return False, "版本不存在：%s" % version
+            return False, f"版本不存在：{version}"
         src = d / hit[0]["file"]
         if not src.exists():
             return False, "版本文件丢失"
         shutil.copy2(src, target_path)
         self.choose(shot_id, version)
-        return True, "已还原 %s 到 %s" % (version, Path(target_path).name)
+        return True, f"已还原 {version} 到 {Path(target_path).name}"
 
 
 # ================================================================ 项目快照
@@ -339,13 +338,13 @@ class ProjectSnapshots:
     def create(self, name="", chapter=None, note=""):
         """创建快照。"""
         chapter = int(chapter or 1)
-        chapter_dir = self.project_dir / ("chapter_%03d" % chapter)
+        chapter_dir = self.project_dir / (f"chapter_{chapter:03d}")
         if not chapter_dir.exists():
-            return False, "集目录不存在：%s" % chapter_dir
+            return False, f"集目录不存在：{chapter_dir}"
 
         stamp = _ts()
         label = _safe_name(name or "snap")
-        target = self.snapshots_dir / ("%s_%s" % (stamp, label))
+        target = self.snapshots_dir / (f"{stamp}_{label}")
         target.mkdir(parents=True, exist_ok=True)
 
         included = []
@@ -427,7 +426,7 @@ class ProjectSnapshots:
         """从快照还原。"""
         src = self.snapshots_dir / snapshot_dir
         if not src.exists():
-            return False, "快照不存在：%s" % snapshot_dir
+            return False, f"快照不存在：{snapshot_dir}"
 
         mf = src / "manifest.json"
         if not mf.exists():
@@ -435,17 +434,17 @@ class ProjectSnapshots:
         try:
             manifest = json.loads(mf.read_text(encoding="utf-8"))
         except Exception as exc:  # noqa: BLE001
-            return False, "manifest 解析失败：%r" % exc
+            return False, f"manifest 解析失败：{exc!r}"
 
         chapter = int(chapter or manifest.get("chapter") or 1)
-        chapter_dir = self.project_dir / ("chapter_%03d" % chapter)
+        chapter_dir = self.project_dir / (f"chapter_{chapter:03d}")
         chapter_dir.mkdir(parents=True, exist_ok=True)
 
         # 先备份当前
         if keep_current:
             try:
                 self.create("restore前备份", chapter=chapter,
-                            note="还原 %s 之前" % snapshot_dir)
+                            note=f"还原 {snapshot_dir} 之前")
             except Exception:  # noqa: BLE001
                 pass
 
@@ -459,7 +458,7 @@ class ProjectSnapshots:
             shutil.copy2(s, chapter_dir / fname)
             restored.append(fname)
 
-        return True, "已还原 %d 个文件：%s" % (len(restored), ", ".join(restored))
+        return True, f'已还原 {len(restored)} 个文件：{", ".join(restored)}'
 
     def get(self, snapshot_dir):
         d = self.snapshots_dir / snapshot_dir
@@ -478,7 +477,7 @@ class ProjectSnapshots:
         if not d.exists():
             return False, "快照不存在"
         shutil.rmtree(d)
-        return True, "已删除 %s" % snapshot_dir
+        return True, f"已删除 {snapshot_dir}"
 
 
 # ================================================================ 统一的版本管理器
@@ -488,7 +487,7 @@ class VersionManager:
     def __init__(self, project_dir, chapter=1):
         self.project_dir = Path(project_dir)
         self.chapter = int(chapter)
-        self.chapter_dir = self.project_dir / ("chapter_%03d" % self.chapter)
+        self.chapter_dir = self.project_dir / (f"chapter_{self.chapter:03d}")
         self.snapshots = ProjectSnapshots(self.project_dir)
 
     # -------- 文件版本 --------

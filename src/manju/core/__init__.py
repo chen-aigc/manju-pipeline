@@ -15,4 +15,4 @@ def __getattr__(name):
     if name in ("Orchestrator", "JobResult"):
         from . import orchestrator
         return getattr(orchestrator, name)
-    raise AttributeError("module %r has no attribute %r" % (__name__, name))
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

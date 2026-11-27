@@ -25,7 +25,7 @@ from .store import JsonStore
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Dict, List
 
 
 POLICIES = ("block", "wait", "cancel", "force")
@@ -136,8 +136,7 @@ class RollbackPolicy:
             queue_id
         """
         with self._lock:
-            qid = "wq_%d_%s" % (int(time.time() * 1000),
-                                secrets_token(6))
+            qid = f"wq_{int(time.time() * 1000)}_{secrets_token(6)}"
             self.wait_queue.append({
                 "id": qid,
                 "op": op,

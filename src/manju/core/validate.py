@@ -41,29 +41,29 @@ def validate_name(name, what="名称"):
         6. 不能是纯数字（避免和集号混淆）
     """
     if not isinstance(name, str):
-        return False, "%s必须是文本" % what
+        return False, f"{what}必须是文本"
     s = name.strip()
     if not s:
-        return False, "%s不能为空" % what
+        return False, f"{what}不能为空"
     if len(s) > MAX_NAME_LEN:
-        return False, "%s太长（%d > %d）" % (what, len(s), MAX_NAME_LEN)
+        return False, f"{what}太长（{len(s)} > {MAX_NAME_LEN}）"
 
     bad = [c for c in s if c in DANGEROUS_CHARS]
     if bad:
-        return False, "%s含非法字符：%r" % (what, bad[:3])
+        return False, f"{what}含非法字符：{bad[:3]!r}"
 
     # 控制字符
     if any(ord(c) < 32 for c in s):
-        return False, "%s含控制字符" % what
+        return False, f"{what}含控制字符"
 
     if s.lower() in RESERVED:
-        return False, "%s是系统保留名：%s" % (what, s)
+        return False, f"{what}是系统保留名：{s}"
 
     if s.startswith(".") or s.endswith("."):
-        return False, "%s不能以点开头或结尾" % what
+        return False, f"{what}不能以点开头或结尾"
 
     if s.startswith("-"):
-        return False, "%s不能以连字符开头" % what
+        return False, f"{what}不能以连字符开头"
 
     return True, ""
 
@@ -102,9 +102,9 @@ def validate_int(value, what="数值", lo=None, hi=None, default=None):
     except (TypeError, ValueError):
         if default is not None:
             return True, default
-        return False, "%s必须是整数" % what
+        return False, f"{what}必须是整数"
     if lo is not None and n < lo:
-        return False, "%s不能小于 %d" % (what, lo) if default is None else (True, max(lo, n))
+        return False, f"{what}不能小于 {lo}" if default is None else (True, max(lo, n))
     if hi is not None and n > hi:
-        return False, "%s不能大于 %d" % (what, hi) if default is None else (True, min(hi, n))
+        return False, f"{what}不能大于 {hi}" if default is None else (True, min(hi, n))
     return True, n

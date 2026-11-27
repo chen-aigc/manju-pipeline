@@ -116,7 +116,7 @@ def check_video(video: Path, first_frame: Optional[Path] = None,
     try:
         from .consistency import fingerprint, similarity
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "reason": "指纹模块不可用：%r" % exc}
+        return {"ok": False, "reason": f"指纹模块不可用：{exc!r}"}
 
     tmp = Path(tempfile.mkdtemp(prefix="_vchk_"))
     try:
@@ -145,8 +145,7 @@ def check_video(video: Path, first_frame: Optional[Path] = None,
             result["first_sim"] = round(sim0, 3)
             if sim0 < min_first_sim:
                 result["ok"] = False
-                result["reason"] = ("第一帧偏离输入图（相似度 %.2f < %.2f）"
-                                    % (sim0, min_first_sim))
+                result["reason"] = (f"第一帧偏离输入图（相似度 {sim0:.2f} < {min_first_sim:.2f}）")
                 return result
 
         # 2. 中间帧 vs 第一帧
@@ -159,14 +158,12 @@ def check_video(video: Path, first_frame: Optional[Path] = None,
 
         if sim_m < min_drift_sim and sim_e < min_drift_sim:
             result["ok"] = False
-            result["reason"] = ("画面漂移过大（中 %.2f / 尾 %.2f，阈值 %.2f）"
-                                % (sim_m, sim_e, min_drift_sim))
+            result["reason"] = (f"画面漂移过大（中 {sim_m:.2f} / 尾 {sim_e:.2f}，阈值 {min_drift_sim:.2f}）")
             return result
 
         if sim_m < min_drift_sim or sim_e < min_drift_sim:
             result["warn"] = True
-            result["reason"] = ("部分帧漂移较大（中 %.2f / 尾 %.2f）"
-                                % (sim_m, sim_e))
+            result["reason"] = (f"部分帧漂移较大（中 {sim_m:.2f} / 尾 {sim_e:.2f}）")
 
         return result
 

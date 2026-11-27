@@ -20,7 +20,7 @@
 """
 import threading
 import time
-from typing import Dict, List, Optional
+from typing import Dict
 
 
 class RuntimeRegistry:
@@ -83,10 +83,10 @@ class RuntimeRegistry:
             d, t = prog.get("done", 0), prog.get("total", 0)
             p = ""
             if t:
-                p = " %d/%d" % (d, t)
-            parts.append("%s（%s%s）" % (j.get("job_id", "?")[:8], stage, p))
-        more = "" if len(jobs) <= 3 else " 等 %d 个" % len(jobs)
-        return "%d 个任务运行中：%s%s" % (len(jobs), "；".join(parts), more)
+                p = f" {d}/{t}"
+            parts.append(f'{j.get("job_id", "?")[:8]}（{stage}{p}）')
+        more = "" if len(jobs) <= 3 else f" 等 {len(jobs)} 个"
+        return f'{len(jobs)} 个任务运行中：{"；".join(parts)}{more}'
 
     def uptime(self):
         return round(time.time() - self._started_ts, 1)
