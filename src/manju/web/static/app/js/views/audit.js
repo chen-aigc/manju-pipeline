@@ -17,7 +17,7 @@
  *   自动报告和人工判断本来就该互相印证 —— 报告说 OK 但你看着崩，
  *   那说明自动检查有盲区，这个信息比报告本身更有价值。
  */
-import { Assets, Audit, Projects, Review } from '../api.js';
+import { Assets, Audit, Projects, Review, StateCheck } from '../api.js';
 import { el, mount, table, toast } from '../utils.js';
 
 const STORE_KEY = 'manju_audit_target';
@@ -34,17 +34,20 @@ export async function render(view) {
     bad: new Set(),     // 被标记的镜号
     badReasons: {},     // 镜号 -> 备注
     onlyBad: false,     // 只看废图
+    // 状态体检
+    check: null,
   };
 
   // ---- 顶部选择器 ----
   const bar = el('div', { class: 'panel' });
   const summaryBox = el('div', { class: 'panel' });
+  const healthBox = el('div', { class: 'panel' });
   const manualBox = el('div', { class: 'panel' });
   const consistBox = el('div', { class: 'panel' });
   const clusterBox = el('div', { class: 'panel' });
   const charBox = el('div', { class: 'panel' });
 
-  mount(view, [bar, summaryBox, manualBox, consistBox, clusterBox, charBox]);
+  mount(view, [bar, summaryBox, healthBox, manualBox, consistBox, clusterBox, charBox]);
 
   await loadProjects();
   renderBar();
@@ -138,7 +141,7 @@ export async function render(view) {
       state.data = null;
       toast('读取审核结果失败：' + e.message);
     }
-    await loadManual();
+    await Promise.all([loadManual(), loadHealth()]);
     renderAll();
   }
 
@@ -193,10 +196,119 @@ export async function render(view) {
 
   function renderAll() {
     renderSummary();
+    renderHealth();
     renderManual();
     renderConsistency();
     renderCluster();
     renderChars();
+  }
+
+  /* ---------------- 状态体检 ---------------- */
+
+  async function loadHealth() {
+    state.check = null;
+    if (!state.name) return;
+    try {
+      state.check = await StateCheck.chapter(state.name, state.chapter);
+    } catch (e) {
+      state.check = { error: e.message };
+    }
+  }
+
+  /**
+   * 状态体检：state.json 的记录和磁盘实际文件是否一致。
+   *
+   * 为什么值得单独放一块：
+   *   2026-11-27 出过真实事故 —— 这一集的 state.json 停在 11-20 的旧版（41 项），
+   *   而 11-26 真实跑完写的是 114 项，22 个配音项在记录里查不到。
+   *   数据文件都在，但下次重跑会以为「没做过」而重复生成，白花钱。
+   *   自动备份只能回滚，看不出来「这份是旧的」，所以要主动体检。
+   */
+  function renderHealth() {
+    const c = state.check;
+    if (!state.name) {
+      mount(healthBox, [el('h2', {}, '状态体检'),
+        el('p', { class: 'muted' }, '先选项目和集数')]);
+      return;
+    }
+    if (!c) {
+      mount(healthBox, [el('h2', {}, '状态体检'),
+        el('p', { class: 'muted' }, '读取中…')]);
+      return;
+    }
+    if (c.error) {
+      mount(healthBox, [el('h2', {}, '状态体检'),
+        el('p', { style: { color: 'var(--err)' } }, '体检失败：' + c.error)]);
+      return;
+    }
+
+    const s = c.summary || {};
+    const issues = c.issues || [];
+    const errs = issues.filter((x) => x.level === 'ERROR');
+    const warns = issues.filter((x) => x.level === 'WARN');
+    const infos = issues.filter((x) => x.level === 'INFO');
+
+    // 顶部结论
+    let verdict;
+    let color;
+    if (errs.length) {
+      verdict = '有问题：' + errs.length + ' 个错误';
+      color = 'var(--err)';
+    } else if (warns.length) {
+      verdict = '基本正常：' + warns.length + ' 个提醒';
+      color = 'var(--warn)';
+    } else {
+      verdict = '记录和磁盘一致';
+      color = 'var(--accent)';
+    }
+
+    const colorOf = (lv) => (lv === 'ERROR' ? 'var(--err)'
+      : lv === 'WARN' ? 'var(--warn)' : 'var(--dim)');
+
+    const list = issues.length
+      ? el('div', { style: { marginTop: '10px' } }, issues.map((it) => el('div', {
+        style: { padding: '8px 10px', marginBottom: '6px',
+                 borderRadius: '5px', background: 'var(--panel2)',
+                 borderLeft: '3px solid ' + colorOf(it.level) },
+      }, [
+        el('div', { style: { fontWeight: '600', fontSize: '13px',
+                             color: colorOf(it.level) } },
+          '[' + it.level + '] ' + it.msg),
+        it.detail
+          ? el('div', { style: { fontSize: '11px', color: 'var(--dim)',
+                                 marginTop: '3px', wordBreak: 'break-all' } },
+            it.detail)
+          : null,
+      ])))
+      : el('p', { style: { color: 'var(--accent)' } },
+        '没有发现问题：记录里的每一项都能在磁盘上找到对应文件。');
+
+    mount(healthBox, [
+      el('h2', {}, '状态体检'),
+      el('p', { class: 'muted', style: { fontSize: '12px' } },
+        '核对 state.json 的记录和磁盘实际文件。记录落后会导致重跑时'
+        + '重复生成已经做过的镜，白花钱 —— 出图一项 ¥0.20，视频一项 ¥4。'),
+      el('div', {
+        style: { display: 'grid', gap: '12px', marginTop: '10px',
+                 gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))' },
+      }, [
+        kv('结论', verdict, color),
+        kv('记录项数', String(s.items ?? '—')),
+        kv('错误 / 提醒 / 提示',
+          (s.errors ?? 0) + ' / ' + (s.warns ?? 0) + ' / ' + (s.infos ?? 0)),
+        kv('记录时间', (s.state_updated_at || '—').replace('T', ' ')),
+        kv('磁盘最新', (s.disk_newest || '—').replace('T', ' ')),
+        kv('落后', s.lag_days === null || s.lag_days === undefined
+          ? '—' : (s.lag_days.toFixed(1) + ' 天'),
+        (s.lag_days !== null && s.lag_days > 1) ? 'var(--warn)' : 'inherit'),
+      ]),
+      list,
+      errs.length || warns.length
+        ? el('p', { class: 'muted', style: { fontSize: '11px', marginTop: '8px' } },
+          '说明：错误=记录说做完了但文件不在；提醒=磁盘上有文件但没记进 state'
+          + '（重跑会重复花钱），或记录时间明显早于磁盘。')
+        : null,
+    ]);
   }
 
   /* ---------------- 人工过图 ---------------- */
