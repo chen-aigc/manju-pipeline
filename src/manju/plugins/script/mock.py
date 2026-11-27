@@ -19,11 +19,11 @@ def _mock_shots(count=8):
             "index": i,
             "shot_type": kind,
             "scene": "测试场景",
-            "narration": "第 %d 个镜头的旁白。" % i,
-            "dialogues": [{"role": "林越", "text": "第 %d 句台词。" % i,
+            "narration": f"第 {i} 个镜头的旁白。",
+            "dialogues": [{"role": "林越", "text": f"第 {i} 句台词。",
                            "emotion": "平静"}],
-            "image_prompt": "测试画面 %d：少年站在空旷处" % i,
-            "image_prompt_en": "young man standing in empty place, shot %d" % i,
+            "image_prompt": f"测试画面 {i}：少年站在空旷处",
+            "image_prompt_en": f"young man standing in empty place, shot {i}",
             "characters": ["林越"],
             "act": "站立",
         })
@@ -42,10 +42,15 @@ class MockScript(ScriptProvider):
 
     def generate(self, source, memory, chapter, target_shots):
         t0 = time.time()
+        # 尊重 target_shots。
+        # 原来写的是 min(int(target_shots or 8), 8) —— 不管要多少镜都只给 8 个，
+        # 于是「用 mock 验证 40 镜流程」根本验不了，跑出来永远是 8 镜。
+        # 上限 200 只是防呆（避免有人传 99999 把内存撑爆），正常场景不会碰到。
+        shots_n = max(1, min(int(target_shots or 8), 200))
         data = {
             "chapter": chapter,
-            "title": "第%d章 空跑测试" % chapter,
-            "shots": _mock_shots(min(int(target_shots or 8), 8)),
+            "title": f"第{chapter}章 空跑测试",
+            "shots": _mock_shots(shots_n),
             "summary": "空跑模式生成的测试摘要。",
             "new_foreshadowing": ["测试伏笔"],
             "character_updates": [],
@@ -55,7 +60,7 @@ class MockScript(ScriptProvider):
                 memory.ensure_character("林越", "黑发少年，青绿汉服",
                                         "zh-CN-YunxiNeural")
                 memory.set_plot(chapter=chapter, progress="空跑测试")
-                memory.add_summary("第%d章：空跑测试" % chapter)
+                memory.add_summary(f"第{chapter}章：空跑测试")
             except Exception:  # noqa: BLE001
                 pass
         return ScriptResult(data, Cost.zero(), time.time() - t0)
@@ -97,9 +102,9 @@ class ManualScript(ScriptProvider):
                 data = json.loads(p.read_text(encoding="utf-8"))
                 if data.get("shots"):
                     return ScriptResult(data, Cost.zero(), time.time() - t0)
-                print("[script/manual] %s 没有 shots，回退到 AI" % p.name)
+                print(f"[script/manual] {p.name} 没有 shots，回退到 AI")
             except Exception as exc:  # noqa: BLE001
-                print("[script/manual] 解析失败：%r，回退到 AI" % (exc,))
+                print(f"[script/manual] 解析失败：{exc!r}，回退到 AI")
 
         if self.fallback is not None:
             return self.fallback.generate(source, memory, chapter, target_shots)

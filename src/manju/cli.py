@@ -29,7 +29,7 @@ def _sync_path():
 def mock_script(project, chapter):
     script = {
         "chapter": chapter,
-        "title": "第%d章 系统觉醒" % chapter,
+        "title": f"第{chapter}章 系统觉醒",
         "shots": [
             {
                 "index": 1,
@@ -95,9 +95,9 @@ def mock_script(project, chapter):
         project.memory.ensure_character(c)
     project.memory.set_plot(chapter=chapter, progress=script["summary"][:120],
                             foreshadowing=script["new_foreshadowing"])
-    project.memory.add_summary("第%s章：%s" % (chapter, script["summary"]))
+    project.memory.add_summary(f'第{chapter}章：{script["summary"]}')
     project.memory.save()
-    print("[脚本] [MOCK] 第 %d 章，%d 个分镜" % (chapter, len(script["shots"])))
+    print(f'[脚本] [MOCK] 第 {chapter} 章，{len(script["shots"])} 个分镜')
     return script
 
 
@@ -151,7 +151,7 @@ def cmd_full(args):
     mp4 = pipeline.run_full(args.name, src, args.chapter, args.shots,
                             use_comfy=use_comfy, notify_review=not args.no_notify,
                             mock=args.mock)
-    print("成片：%s" % mp4)
+    print(f"成片：{mp4}")
     return 0
 
 
@@ -165,7 +165,7 @@ def cmd_env(args):
     print("Python :", sys.version.split()[0])
     print("ffmpeg :", tts.ffmpeg_path())
     print("编码器 :", video.best_encoder())
-    print("ComfyUI:", "在线" if image_gen.is_alive() else "离线 (%s)" % config.COMFY_HOST)
+    print("ComfyUI:", "在线" if image_gen.is_alive() else f"离线 ({config.COMFY_HOST})")
     print("LLM    :", config.LLM_MODEL, "@", config.LLM_BASE_URL,
           "key=" + ("已配置" if config.LLM_API_KEY else "未配置"))
     print("飞书   :", "已配置" if config.FEISHU_WEBHOOK else "未配置")
@@ -174,9 +174,7 @@ def cmd_env(args):
 
 def cmd_tasks(args):
     for t in queue_tasks.list_tasks(args.project):
-        print("%s  %-10s %-8s %3s%%  %s" % (
-            t.get("id"), t.get("project"), t.get("status"),
-            t.get("progress", 0), t.get("stage", "")))
+        print(f'{t.get("id")}  {t.get("project"):<10} {t.get("status"):<8} {t.get("progress", 0):>3}%  {t.get("stage", "")}')
     return 0
 
 
@@ -193,18 +191,18 @@ def cmd_probe(args):
     kind = args.kind
     names = [args.name] if args.name else registry.list_providers(kind)
     if not names:
-        print("没有这个环节：%s" % kind)
+        print(f"没有这个环节：{kind}")
         return 1
 
     print()
-    print("  检查 %s 环节" % kind)
+    print(f"  检查 {kind} 环节")
     print("  " + "-" * 46)
     rc = 0
     for name in names:
         try:
             p = registry.make(kind, name)
         except Exception as exc:  # noqa: BLE001
-            print("  ✗ %-14s 构造失败：%s" % (name, exc))
+            print(f"  ✗ {name:<14} 构造失败：{exc}")
             continue
 
         avail = False
@@ -214,7 +212,7 @@ def cmd_probe(args):
             avail = False
 
         if not avail:
-            print("  ○ %-14s 未配置（跳过）" % name)
+            print(f"  ○ {name:<14} 未配置（跳过）")
             continue
 
         check = getattr(p, "check", None)
@@ -223,11 +221,11 @@ def cmd_probe(args):
                 ok, msg = check()
             except Exception as exc:  # noqa: BLE001
                 ok, msg = False, str(exc)[:160]
-            print("  %s %-14s %s" % ("✓" if ok else "✗", name, msg))
+            print(f'  {"✓" if ok else "✗"} {name:<14} {msg}')
             if not ok:
                 rc = 1
         else:
-            print("  ✓ %-14s 已配置（无自检方法）" % name)
+            print(f"  ✓ {name:<14} 已配置（无自检方法）")
 
     print("  " + "-" * 46)
     print("  说明：只查询、不创建任务，不会扣费")
@@ -240,7 +238,7 @@ def cmd_web(args):
     try:
         from .web import server
     except Exception as exc:  # noqa: BLE001
-        print("[错误] 无法加载 Web 模块：%s" % exc)
+        print(f"[错误] 无法加载 Web 模块：{exc}")
         print("请先安装：pip install fastapi uvicorn openpyxl")
         return 1
 
@@ -248,7 +246,7 @@ def cmd_web(args):
     port = args.port
     print("=" * 46)
     print("  漫剧工厂 Web")
-    print("  地址：http://%s:%d" % (host, port))
+    print(f"  地址：http://{host}:{port}")
     print("  关闭窗口即停止服务")
     print("=" * 46)
 
@@ -256,7 +254,7 @@ def cmd_web(args):
         import threading
         import webbrowser
         threading.Timer(1.5, lambda: webbrowser.open(
-            "http://%s:%d" % (host, port))).start()
+            f"http://{host}:{port}")).start()
 
     server.serve(host=host, port=port)
     return 0
@@ -283,17 +281,16 @@ def cmd_run(args):
 
 def cmd_story(args):
     """查看/管理剧情状态（服装、伤痕的跨镜传递）。"""
-    from .core.story_hooks import StoryHooks
     from .core.story_state import StoryState
 
     chapter_dir = (Path(config.PROJECTS_DIR) / args.name
-                   / ("chapter_%03d" % args.chapter))
+                   / (f"chapter_{args.chapter:03d}"))
     sp = chapter_dir / "story_state.json"
 
     if args.reset:
         if sp.exists():
             sp.unlink()
-            print("[OK] 已清除剧情状态：%s" % sp)
+            print(f"[OK] 已清除剧情状态：{sp}")
         else:
             print("没有状态文件")
         return 0
@@ -303,7 +300,7 @@ def cmd_story(args):
     if args.shot:
         rec = st.get_shot(args.shot)
         if not rec:
-            print("没有 %s 的记录" % args.shot)
+            print(f"没有 {args.shot} 的记录")
             return 1
         print(json.dumps(rec, ensure_ascii=False, indent=2))
         return 0
@@ -325,11 +322,11 @@ def cmd_story(args):
     s = st.summary()
     if not s:
         print("还没有剧情状态记录。跑一次出图后会自动生成。")
-        print("状态文件位置：%s" % sp)
+        print(f"状态文件位置：{sp}")
         return 0
 
     print("=" * 62)
-    print("剧情状态（%s）" % chapter_dir.name)
+    print(f"剧情状态（{chapter_dir.name}）")
     print("=" * 62)
     print(s)
 
@@ -338,20 +335,17 @@ def cmd_story(args):
     if rp.exists() and args.report:
         print()
         print("=" * 62)
-        print("最近一次一致性检查（%s）" % rp.name)
+        print(f"最近一次一致性检查（{rp.name}）")
         print("=" * 62)
         try:
             data = json.loads(rp.read_text(encoding="utf-8"))
             st_ = data.get("stats") or {}
-            print("  OK:%d  WARN:%d  FAIL:%d" % (
-                st_.get("OK", 0), st_.get("WARN", 0), st_.get("FAIL", 0)))
+            print(f'  OK:{st_.get("OK", 0)}  WARN:{st_.get("WARN", 0)}  FAIL:{st_.get("FAIL", 0)}')
             for sh in data.get("shots") or []:
                 if sh.get("level") in ("WARN", "FAIL"):
-                    print("  %-12s %s  %s" % (
-                        sh.get("shot_id"), sh.get("level"),
-                        "；".join(sh.get("notes") or [])[:80]))
+                    print(f'  {sh.get("shot_id"):<12} {sh.get("level")}  {"；".join(sh.get("notes") or [])[:80]}')
         except Exception as exc:  # noqa: BLE001
-            print("  报告读取失败：%r" % exc)
+            print(f"  报告读取失败：{exc!r}")
     return 0
 
 
@@ -360,10 +354,10 @@ def cmd_audit(args):
     from .core.consistency import ConsistencyChecker
 
     chapter_dir = (Path(config.PROJECTS_DIR) / args.name
-                   / ("chapter_%03d" % args.chapter))
+                   / (f"chapter_{args.chapter:03d}"))
     img_dir = chapter_dir / "images"
     if not img_dir.exists():
-        print("没有图片目录：%s" % img_dir)
+        print(f"没有图片目录：{img_dir}")
         return 1
 
     shots = []
@@ -376,7 +370,7 @@ def cmd_audit(args):
         print("没有找到 shot_*.png / shot_*.jpg")
         return 1
 
-    print("扫描 %d 张图..." % len(shots))
+    print(f"扫描 {len(shots)} 张图...")
     ck = ConsistencyChecker(None)
     report = ck.audit_batch(shots, cutoff=args.cutoff, mode=args.mode)
     print()
@@ -387,7 +381,7 @@ def cmd_audit(args):
     rp.write_text(json.dumps(report.to_dict(), ensure_ascii=False, indent=2),
                   encoding="utf-8")
     print()
-    print("报告已写入：%s" % rp)
+    print(f"报告已写入：{rp}")
     return 0
 
 
@@ -402,7 +396,7 @@ def cmd_plugins(args):
         # 只查某一环节
         names = registry.list_providers(args.kind)
         if not names:
-            print("没有 %s 环节的插件" % args.kind)
+            print(f"没有 {args.kind} 环节的插件")
             return 1
         bad = 0
         for name in names:
@@ -410,14 +404,14 @@ def cmd_plugins(args):
                 p = registry.pick(args.kind, name)
                 errs = interface.check_provider(type(p), args.kind)
             except Exception as exc:  # noqa: BLE001
-                errs = ["加载失败：%r" % exc]
+                errs = [f"加载失败：{exc!r}"]
             if errs:
-                print("  ❌ %-20s" % ("%s/%s" % (args.kind, name)))
+                print(f'  ❌ {f"{args.kind}/{name}":<20}')
                 for e in errs:
-                    print("       - %s" % e)
+                    print(f"       - {e}")
                 bad += 1
             else:
-                print("  ✅ %-20s" % ("%s/%s" % (args.kind, name)))
+                print(f'  ✅ {f"{args.kind}/{name}":<20}')
         return 0 if bad == 0 else 1
 
     print(interface.report())
@@ -439,10 +433,7 @@ def cmd_locks(args):
         print("没有锁")
         return 0
     for name, info, stale in items:
-        print("%-16s pid=%-7s %s  心跳=%s" % (
-            name, info.get("pid", "?"),
-            "【已超时】" if stale else "【占用中】",
-            info.get("heartbeat", "?")))
+        print(f'{name:<16} pid={info.get("pid", "?"):<7} {"【已超时】" if stale else "【占用中】"}  心跳={info.get("heartbeat", "?")}')
     return 0
 
 

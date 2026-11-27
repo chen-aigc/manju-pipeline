@@ -17,14 +17,14 @@ def _silence(out_path, duration=1.5, sr=24000):
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = atomic.tmp_path(out_path)
     cmd = [ffmpeg_path(), "-y", "-f", "lavfi",
-           "-i", "anullsrc=r=%d:cl=mono" % sr,
-           "-t", "%.2f" % duration,
+           "-i", f"anullsrc=r={sr}:cl=mono",
+           "-t", f"{duration:.2f}",
            "-c:a", "libmp3lame", "-b:a", "96k",
            "-f", "mp3", str(tmp)]
     r = subprocess.run(cmd, capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     if r.returncode != 0:
-        raise ProviderError("静音生成失败：%s" % (r.stderr or "")[-200:],
+        raise ProviderError(f'静音生成失败：{(r.stderr or "")[-200:]}',
                             provider="mock")
     tmp.replace(out_path)
     return out_path
@@ -76,7 +76,7 @@ class ManualTTS(TTSProvider):
             return None
         stem = Path(out_path).stem
         for ext in (".mp3", ".wav", ".m4a"):
-            cand = self.manual_dir / ("%s%s" % (stem, ext))
+            cand = self.manual_dir / (f"{stem}{ext}")
             if cand.exists():
                 return cand
         return None

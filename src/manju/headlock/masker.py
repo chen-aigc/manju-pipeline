@@ -1,3 +1,4 @@
+from pathlib import Path
 # -*- coding: utf-8 -*-
 """按头部参数生成蒙版
 
@@ -6,6 +7,7 @@
 """
 import os
 from PIL import Image, ImageDraw, ImageFilter
+from .. import config
 
 
 def head_box(prof, w, h, first=True):
@@ -80,18 +82,17 @@ if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__)))))
     from manju.headlock.profile import get_profile, describe
-    from manju.headlock.skeleton import make_skeleton
 
-    OUT = r'D:\deepseek文件区\manju\_头锁校验'
+    OUT = str(Path(config.ROOT) / "_头锁校验")
     os.makedirs(OUT, exist_ok=True)
-    SK = r'D:\deepseek文件区\manju\_头锁骨架'
+    SK = str(Path(config.ROOT) / "_头锁骨架")
 
     for st in ("远景", "中景", "近景", "特写"):
         for cnt in (1, 2):
             p = get_profile(st, cnt)
-            sk = os.path.join(SK, '%s_%d人.png' % (st, cnt))
-            out = os.path.join(OUT, '%s_%d人_校验.png' % (st, cnt))
+            sk = os.path.join(SK, f"{st}_{cnt}人.png")
+            out = os.path.join(OUT, f"{st}_{cnt}人_校验.png")
             verify(p, 832, 1216, sk, out)
-            print('  %-6s %s -> %s' % (st, describe(p), os.path.basename(out)))
+            print(f"  {st:<6} {describe(p)} -> {os.path.basename(out)}")
     print()
     print('输出:', OUT)

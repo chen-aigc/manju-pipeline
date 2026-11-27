@@ -27,7 +27,7 @@ def _apply_output_resolution(out, chapter_dir):
     if cur == tuple(target):
         return out
 
-    up = Path(chapter_dir) / ("_out_%s.mp4" % cfg.OUTPUT_RESOLUTION)
+    up = Path(chapter_dir) / (f"_out_{cfg.OUTPUT_RESOLUTION}.mp4")
     try:
         _video.upscale_video(out, up, target[0], target[1],
                              sharpen=cfg.OUTPUT_UPSCALE_SHARPEN)
@@ -35,15 +35,11 @@ def _apply_output_resolution(out, chapter_dir):
         up.replace(out)
         if cur[0] and cur[1]:
             kind = "上采样" if target[0] > cur[0] else "缩小"
-            print("[剪辑] %dx%d → %dx%d（%s，%s）"
-                  % (cur[0], cur[1], target[0], target[1],
-                     cfg.OUTPUT_RESOLUTION, kind))
+            print(f"[剪辑] {cur[0]}x{cur[1]} → {target[0]}x{target[1]}（{cfg.OUTPUT_RESOLUTION}，{kind}）")
         else:
-            print("[剪辑] 已输出 %dx%d（%s）"
-                  % (target[0], target[1], cfg.OUTPUT_RESOLUTION))
+            print(f"[剪辑] 已输出 {target[0]}x{target[1]}（{cfg.OUTPUT_RESOLUTION}）")
     except Exception as exc:  # noqa: BLE001
-        print("[剪辑] 统一到 %s 失败，保留原尺寸：%s"
-              % (cfg.OUTPUT_RESOLUTION, exc))
+        print(f"[剪辑] 统一到 {cfg.OUTPUT_RESOLUTION} 失败，保留原尺寸：{exc}")
         up.unlink(missing_ok=True)
     return out
 
@@ -55,12 +51,11 @@ def _concat_and_mux(chapter_dir, shots, audio, bgm, srt, clip_builder):
     clips = []
 
     for shot in shots:
-        img = images / ("shot_%02d.png" % int(shot["index"]))
+        img = images / (f'shot_{int(shot["index"]):02d}.png')
         if not img.exists():
             continue
         for sub in shot.get("sub_shots") or []:
-            tmp = chapter_dir / ("_clip_%s_%s.mp4" % (
-                int(shot["index"]), sub.get("index", 0)))
+            tmp = chapter_dir / (f'_clip_{int(shot["index"])}_{sub.get("index", 0)}.mp4')
             sub2 = dict(sub)
             if clip_builder is not None:
                 sub2 = clip_builder(shot, sub2)
@@ -206,10 +201,10 @@ class PackCut(RhythmCut):
         # 分镜单文件（每镜头一个完整片段）
         for shot in shots:
             idx = int(shot["index"])
-            img = chapter_dir / "images" / ("shot_%02d.png" % idx)
+            img = chapter_dir / "images" / (f"shot_{idx:02d}.png")
             if not img.exists():
                 continue
-            dst = pack / "shots" / ("shot_%02d.mp4" % idx)
+            dst = pack / "shots" / (f"shot_{idx:02d}.mp4")
             dur = float(shot.get("_duration") or 2.0)
             try:
                 _video.make_shot_clip(img, max(0.5, dur), dst, sub={})
@@ -230,9 +225,7 @@ class PackCut(RhythmCut):
         for shot in shots:
             for sub in shot.get("sub_shots") or []:
                 d = float(sub.get("duration") or 0)
-                lines.append("%s,%.3f,%.3f,%s,%s" % (
-                    sub.get("index"), t, d, shot.get("shot_type", ""),
-                    (sub.get("display") or "").replace(",", "，")))
+                lines.append(f'{sub.get("index")},{t:.3f},{d:.3f},{shot.get("shot_type", "")},{(sub.get("display") or "").replace(",", "，")}')
                 t += d
         atomic.atomic_write_text(pack / "timeline.csv", "\n".join(lines))
 

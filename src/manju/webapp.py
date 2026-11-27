@@ -5,7 +5,6 @@
     cd D:\\deepseek文件区\\manju
     .venv\\Scripts\\streamlit run src/manju/webapp.py
 """
-import json
 import sys
 import time
 from pathlib import Path
@@ -136,9 +135,9 @@ with left:
                     shots=int(shots), mock=use_mock, comfy=use_comfy,
                 )
                 st.session_state["tid"] = tid
-                st.success("任务已提交：%s" % tid)
+                st.success(f"任务已提交：{tid}")
             except Exception as exc:  # noqa: BLE001
-                st.error("提交失败：%s" % exc)
+                st.error(f"提交失败：{exc}")
 
 # ------------------------------------------------------------------ 右侧：进度 + 预览
 with right:
@@ -151,7 +150,7 @@ with right:
             t = queue_tasks.get(tid) or {}
             with placeholder.container():
                 st.progress(int(t.get("progress") or 0),
-                            text="%s · %s" % (t.get("status", "-"), t.get("stage", "-")))
+                            text=f'{t.get("status", "-")} · {t.get("stage", "-")}')
             if t.get("status") in ("queued", "running"):
                 auto = st.checkbox("自动刷新", value=True, key="autoref")
                 if auto:
@@ -169,7 +168,7 @@ with right:
         pick = st.selectbox("选择成片", vids, format_func=lambda p: p.name)
         if pick.stat().st_size < 100 * 1024 * 1024:
             st.video(str(pick))
-        st.caption("路径：%s ｜ %.1f MB" % (pick, pick.stat().st_size / 1024 / 1024))
+        st.caption(f"路径：{pick} ｜ {pick.stat().st_size / 1024 / 1024:.1f} MB")
     else:
         st.caption("暂无成片")
 
@@ -182,7 +181,7 @@ if tasks:
         "任务ID": t.get("id"),
         "状态": t.get("status"),
         "阶段": t.get("stage"),
-        "进度": "%s%%" % t.get("progress", 0),
+        "进度": f'{t.get("progress", 0)}%',
         "创建时间": t.get("created_at"),
         "结果": (t.get("result") or "").split("\\")[-1] or (t.get("error") or "")[:60],
     } for t in tasks]

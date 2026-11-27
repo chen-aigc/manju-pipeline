@@ -17,7 +17,6 @@ import json
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 from ...core import atomic, integrity
@@ -147,7 +146,7 @@ class SimpleRadio(base.RadioProvider):
             return reg.pick("tts")
         except Exception as exc:  # noqa: BLE001
             raise base.ProviderError(
-                "没有可用的 TTS 插件：%r" % exc, provider=self.name)
+                f"没有可用的 TTS 插件：{exc!r}", provider=self.name)
 
     def render(self, script, out_dir):
         """渲染电台节目。"""
@@ -161,13 +160,12 @@ class SimpleRadio(base.RadioProvider):
         seg_dir = out_dir / "segments"
         seg_dir.mkdir(parents=True, exist_ok=True)
 
-        t0 = time.time()
         seg_files = []
         seg_meta = []
         cursor = 0.0
 
         for i, seg in enumerate(script.segments):
-            seg_path = seg_dir / ("seg_%03d.mp3" % i)
+            seg_path = seg_dir / (f"seg_{i:03d}.mp3")
             seg_start = cursor
 
             if seg.kind == "speech":
@@ -185,17 +183,17 @@ class SimpleRadio(base.RadioProvider):
                     actual = Path(getattr(res, "path", None) or seg_path)
                 except Exception as exc:  # noqa: BLE001
                     raise base.ProviderError(
-                        "第 %d 段 TTS 失败：%r" % (i, exc),
+                        f"第 {i} 段 TTS 失败：{exc!r}",
                         provider=self.name)
 
                 if not actual.exists():
                     raise base.ProviderError(
-                        "第 %d 段音频文件未生成" % i, provider=self.name)
+                        f"第 {i} 段音频文件未生成", provider=self.name)
 
                 ok, why = integrity.validate_audio(actual)
                 if not ok:
                     raise base.ProviderError(
-                        "第 %d 段音频校验失败：%s" % (i, why),
+                        f"第 {i} 段音频校验失败：{why}",
                         provider=self.name)
 
                 dur = getattr(res, "duration", 0) or probe_duration(actual)
@@ -234,7 +232,7 @@ class SimpleRadio(base.RadioProvider):
                 else:
                     seg_meta.append({
                         "index": i, "kind": "skip",
-                        "reason": "music 文件不存在：%s" % seg.music})
+                        "reason": f"music 文件不存在：{seg.music}"})
 
             elif seg.kind == "sfx":
                 seg_meta.append({
@@ -248,7 +246,7 @@ class SimpleRadio(base.RadioProvider):
         # ---------- 拼接 ----------
         concat_txt = out_dir / "concat.txt"
         concat_txt.write_text(
-            "\n".join("file '%s'" % p.as_posix() for p in seg_files),
+            "\n".join(f"file '{p.as_posix()}'" for p in seg_files),
             encoding="utf-8")
 
         merged = out_dir / "voice.mp3"
@@ -259,7 +257,7 @@ class SimpleRadio(base.RadioProvider):
             errors="replace", timeout=300)
         if proc.returncode != 0:
             raise base.ProviderError(
-                "音频拼接失败：%s" % (proc.stderr or "")[-300:],
+                f'音频拼接失败：{(proc.stderr or "")[-300:]}',
                 provider=self.name)
 
         voice_dur = probe_duration(merged)
@@ -274,9 +272,7 @@ class SimpleRadio(base.RadioProvider):
                  "-i", str(merged),
                  "-stream_loop", "-1", "-i", script.bgm,
                  "-filter_complex",
-                 "[1:a]volume=%.2f[bg];"
-                 "[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2"
-                 % vol,
+                 f"[1:a]volume={vol:.2f}[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2",
                  "-c:a", "libmp3lame", "-q:a", "3",
                  str(bgm_out)],
                 capture_output=True, text=True, encoding="utf-8",
@@ -287,13 +283,13 @@ class SimpleRadio(base.RadioProvider):
                 print("[电台] BGM 叠加失败，使用纯口播版")
 
         # ---------- 字幕 ----------
-        srt_path = out_dir / ("%s.srt" % (script.title or "radio"))
+        srt_path = out_dir / (f'{script.title or "radio"}.srt')
         self._write_srt(srt_path, seg_meta)
 
         ok, why = integrity.validate_audio(final_audio)
         if not ok:
             raise base.ProviderError(
-                "输出音频校验失败：%s" % why, provider=self.name)
+                f"输出音频校验失败：{why}", provider=self.name)
 
         return base.RadioResult(
             audio=final_audio,
@@ -309,7 +305,7 @@ class SimpleRadio(base.RadioProvider):
         subprocess.run(
             [ff, "-y", "-f", "lavfi",
              "-i", "anullsrc=r=44100:cl=mono",
-             "-t", "%.2f" % duration,
+             "-t", f"{duration:.2f}",
              "-c:a", "libmp3lame", "-q:a", "5", str(out)],
             capture_output=True, timeout=60)
 
@@ -324,8 +320,7 @@ class SimpleRadio(base.RadioProvider):
             start = seg.get("start", 0)
             dur = seg.get("duration", 0)
             lines.append(str(n))
-            lines.append("%s --> %s" % (_srt_time(start),
-                                        _srt_time(start + dur)))
+            lines.append(f"{_srt_time(start)} --> {_srt_time(start + dur)}")
             lines.append(seg.get("text", ""))
             lines.append("")
             n += 1
@@ -338,7 +333,7 @@ def _srt_time(sec):
     m = int((sec % 3600) // 60)
     s = int(sec % 60)
     ms = int((sec - int(sec)) * 1000)
-    return "%02d:%02d:%02d,%03d" % (h, m, s, ms)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
 @registry.register("radio", "manual")
@@ -359,21 +354,21 @@ class ManualRadio(base.RadioProvider):
         lines.append("=" * 60)
         lines.append(script.title or "（未命名电台）")
         if script.host:
-            lines.append("主播：%s" % script.host)
+            lines.append(f"主播：{script.host}")
         lines.append("=" * 60)
         lines.append("")
 
         for i, seg in enumerate(script.segments):
             if seg.kind == "speech":
-                lines.append("[%03d] 口播：" % i)
+                lines.append(f"[{i:03d}] 口播：")
                 lines.append(seg.text)
                 lines.append("")
             elif seg.kind == "silence":
-                lines.append("[%03d] 静音 %.1f 秒" % (i, seg.duration))
+                lines.append(f"[{i:03d}] 静音 {seg.duration:.1f} 秒")
             elif seg.kind == "music":
-                lines.append("[%03d] 垫乐：%s" % (i, seg.music))
+                lines.append(f"[{i:03d}] 垫乐：{seg.music}")
             elif seg.kind == "sfx":
-                lines.append("[%03d] 音效：%s" % (i, seg.notes or "未指定"))
+                lines.append(f'[{i:03d}] 音效：{seg.notes or "未指定"}')
 
         script_path = out_dir / "脚本.txt"
         script_path.write_text("\n".join(lines), encoding="utf-8")
@@ -390,5 +385,5 @@ class ManualRadio(base.RadioProvider):
             subtitle=None,
             duration=script.total_duration_estimate(),
             cost=Cost.zero(),
-            segments=[{"note": "人工处理，见 %s" % script_path.name}],
+            segments=[{"note": f"人工处理，见 {script_path.name}"}],
         )

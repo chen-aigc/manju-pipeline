@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """视频合成 v2：子镜头切换 + 运镜 + 淡入淡出 + 字幕 + BGM。"""
-import random
 import subprocess
 from pathlib import Path
 
@@ -8,10 +7,16 @@ from . import config
 from .tts import ffmpeg_path
 
 _encoder_cache = None
+# nvenc 在这台机器上是否被证实不可用（卡死过 / 报过不支持）
+_nvenc_broken = False
 
 
 def best_encoder():
-    global _encoder_cache
+    global _encoder_cache, _nvenc_broken
+    # nvenc 在运行时卡过一次就永久降级。
+    # 光看 `ffmpeg -encoders` 列表不够：编码器在列表里不代表这台机器能用。
+    if _nvenc_broken:
+        return "libx264"
     if _encoder_cache:
         return _encoder_cache
     exe = ffmpeg_path()
@@ -35,7 +40,7 @@ def _run(cmd, timeout=600):
     r = subprocess.run(cmd, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=timeout)
     if r.returncode != 0:
-        raise RuntimeError("ffmpeg 失败：%s" % (r.stderr or "")[-800:])
+        raise RuntimeError(f'ffmpeg 失败：{(r.stderr or "")[-800:]}')
     return r
 
 
@@ -60,7 +65,7 @@ def _crop_expr(crop, iw, ih):
     ch = max(2, int(ih * h) // 2 * 2)
     cx = max(0, min(int(iw * x), iw - cw)) // 2 * 2
     cy = max(0, min(int(ih * y), ih - ch)) // 2 * 2
-    return "crop=%d:%d:%d:%d" % (cw, ch, cx, cy)
+    return f"crop={cw}:{ch}:{cx}:{cy}"
 
 
 def make_shot_clip(image_path, duration, out_path, sub=None, size=None, fps=None):
@@ -90,9 +95,9 @@ def make_shot_clip(image_path, duration, out_path, sub=None, size=None, fps=None
         zexpr = "min(zoom+0.0008,1.05)"
 
     if pan == "left":
-        xexpr = "iw/2-(iw/zoom/2)-((iw*0.02)*on/%d)" % frames
+        xexpr = f"iw/2-(iw/zoom/2)-((iw*0.02)*on/{frames})"
     elif pan == "right":
-        xexpr = "iw/2-(iw/zoom/2)+((iw*0.02)*on/%d)" % frames
+        xexpr = f"iw/2-(iw/zoom/2)+((iw*0.02)*on/{frames})"
     else:
         xexpr = "iw/2-(iw/zoom/2)"
     # 关键：y 锚定顶部（0），放大时只从画面下方裁，
@@ -116,7 +121,7 @@ def make_shot_clip(image_path, duration, out_path, sub=None, size=None, fps=None
     cmd = [
         ffmpeg_path(), "-y",
         "-loop", "1", "-i", str(image_path),
-        "-t", "%.3f" % duration,
+        "-t", f"{duration:.3f}",
         "-filter_complex", fc,
         "-map", "[vout]",
         "-r", str(fps),
@@ -170,9 +175,8 @@ def _concat_file(clips, out_path, fade=False, fade_dur=0.25):
     for i in range(1, len(clips)):
         # 第 i 次转场的起始时刻 = 已拼接总长 - 本次淡化时长
         offset = acc - fade_dur
-        out_label = "[v%d]" % i
-        filt.append("%s[%d:v]xfade=transition=fade:duration=%.2f:offset=%.2f%s"
-                    % (prev, i, fade_dur, max(0, offset), out_label))
+        out_label = f"[v{i}]"
+        filt.append(f"{prev}[{i}:v]xfade=transition=fade:duration={fade_dur:.2f}:offset={max(0, offset):.2f}{out_label}")
         prev = out_label
         # 交叉淡化后，总长 = 已拼接 + 本段 - fade_dur
         acc = acc + durs[i] - fade_dur
@@ -226,16 +230,16 @@ def upscale_video(src, dst, width, height, sharpen=0.5, crf=18):
     """
     src, dst = Path(src), Path(dst)
     if not src.exists():
-        raise ValueError("源视频不存在：%s" % src)
+        raise ValueError(f"源视频不存在：{src}")
 
-    vf = ["scale=%d:%d:flags=lanczos" % (int(width), int(height))]
+    vf = [f"scale={int(width)}:{int(height)}:flags=lanczos"]
     try:
         s = float(sharpen or 0)
     except (TypeError, ValueError):
         s = 0.0
     if s > 0:
         # 轻度反锐化，让放大后的边缘不糊
-        vf.append("unsharp=5:5:%.2f:5:5:0.0" % s)
+        vf.append(f"unsharp=5:5:{s:.2f}:5:5:0.0")
 
     enc = best_encoder()
     tmp = dst.with_name(dst.stem + ".up.tmp" + dst.suffix)
@@ -290,9 +294,7 @@ def mux_audio(video_path, audio_path, out_path, bgm_path=None,
         cmd += [
             "-filter_complex",
             # normalize=0 很关键：否则 amix 会把两路各减半，人声变小
-            "[1:a]volume=1.0[voice];[2:a]volume=%.2f[bg];"
-            "[voice][bg]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]"
-            % bgm_volume,
+            f"[1:a]volume=1.0[voice];[2:a]volume={bgm_volume:.2f}[bg];[voice][bg]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
             "-map", "0:v", "-map", "[aout]",
             "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
         ]
@@ -308,7 +310,7 @@ def mux_audio(video_path, audio_path, out_path, bgm_path=None,
 
     # 关键：用音频长度硬裁视频，防止逐段累积的时间漂移
     if audio_only and audio_dur > 1:
-        cmd += ["-t", "%.3f" % audio_dur]
+        cmd += ["-t", f"{audio_dur:.3f}"]
 
     # 输出路径必须无条件追加（之前条件分支里漏了，导致 ffmpeg 报“没有输出文件”）
     cmd += [str(out_path)]
@@ -340,7 +342,7 @@ def burn_subtitles(video_path, srt_path, out_path):
         "BorderStyle=1,Outline=2.5,Shadow=1,"
         "Alignment=2,MarginV=320,MarginL=80,MarginR=80"
     )
-    vf = "subtitles=sub.srt:force_style='%s'" % style
+    vf = f"subtitles=sub.srt:force_style='{style}'"
 
     enc = "libx264" if best_encoder() == "h264_nvenc" else best_encoder()
     cmd = [ffmpeg_path(), "-y", "-i", str(Path(video_path).resolve()),
@@ -353,7 +355,7 @@ def burn_subtitles(video_path, srt_path, out_path):
                        timeout=1800, cwd=str(tmp_dir))
     if r.returncode != 0:
         err = (r.stderr or "")[-500:]
-        print("[字幕] 压制失败：%s" % err)
+        print(f"[字幕] 压制失败：{err}")
         return None
     return Path(out_path)
 
@@ -445,8 +447,8 @@ def render_bgm_track(plan, out_path, fade=0.8):
     if len(plan) == 1:
         dur, src = plan[0]
         cmd = [ffmpeg_path(), "-y", "-stream_loop", "-1", "-i", str(src),
-               "-t", "%.2f" % dur,
-               "-af", "afade=t=in:d=1.5,afade=t=out:st=%.2f:d=2" % max(0, dur - 2),
+               "-t", f"{dur:.2f}",
+               "-af", f"afade=t=in:d=1.5,afade=t=out:st={max(0, dur - 2):.2f}:d=2",
                "-c:a", "libmp3lame", "-b:a", "160k", str(out_path)]
         _run(cmd)
         return Path(out_path)
@@ -456,16 +458,13 @@ def render_bgm_track(plan, out_path, fade=0.8):
     for i, (dur, src) in enumerate(plan):
         args += ["-stream_loop", "-1", "-i", str(src)]
         filt.append(
-            "[%d:a]atrim=0:%.2f,asetpts=PTS-STARTPTS,"
-            "afade=t=in:d=%.2f,afade=t=out:st=%.2f:d=%.2f[a%d]"
-            % (i, dur, min(fade, dur / 4), max(0, dur - fade), fade, i))
+            f"[{i}:a]atrim=0:{dur:.2f},asetpts=PTS-STARTPTS,afade=t=in:d={min(fade, dur / 4):.2f},afade=t=out:st={max(0, dur - fade):.2f}:d={fade:.2f}[a{i}]")
 
     # 串联
     cur = "[a0]"
     for i in range(1, len(plan)):
-        nxt = "[x%d]" % i
-        filt.append("%s[a%d]acrossfade=d=%.2f:c1=tri:c2=tri%s"
-                    % (cur, i, fade, nxt))
+        nxt = f"[x{i}]"
+        filt.append(f"{cur}[a{i}]acrossfade=d={fade:.2f}:c1=tri:c2=tri{nxt}")
         cur = nxt
 
     cmd = [ffmpeg_path(), "-y"] + args + [
@@ -494,19 +493,13 @@ def grade_filter(strength=1.0):
     # 柔和的 S 曲线
     curves = ("curves=all='0/0 0.22/0.18 0.5/0.52 0.78/0.84 1/1'")
     # 冷暖分离
-    cb = ("colorbalance="
-          "rs=%.3f:gs=%.3f:bs=%.3f:"
-          "rm=%.3f:gm=%.3f:bm=%.3f:"
-          "rh=%.3f:gh=%.3f:bh=%.3f"
-          % (-0.05 * k, -0.01 * k, 0.07 * k,
-             0.01 * k, 0.0, -0.01 * k,
-             0.06 * k, 0.02 * k, -0.05 * k))
+    cb = (f"colorbalance=rs={-0.05 * k:.3f}:gs={-0.01 * k:.3f}:bs={0.07 * k:.3f}:rm={0.01 * k:.3f}:gm={0.0:.3f}:bm={-0.01 * k:.3f}:rh={0.06 * k:.3f}:gh={0.02 * k:.3f}:bh={-0.05 * k:.3f}")
     # 暗角
     vig = "vignette=angle=PI/4.5:mode=forward"
     # 锐化（只锐化亮度，避免彩边）
     sharp = "unsharp=5:5:0.7:5:5:0.0"
     # 颗粒
-    grain = "noise=alls=%d:allf=t+u" % max(1, int(3 * k))
+    grain = f"noise=alls={max(1, int(3 * k))}:allf=t+u"
     return ",".join([curves, cb, vig, sharp, grain])
 
 
@@ -516,16 +509,31 @@ def apply_grade(video_path, out_path=None, strength=1.0):
     dst = Path(out_path) if out_path else src.with_name(src.stem + "_graded.mp4")
     vf = grade_filter(strength)
 
-    enc = best_encoder()
+    # 强度为 0 时跳过调色：直接复制一份返回。
+    #
+    # 为什么要这个开关：
+    #   调色这套滤镜（curves + colorbalance + vignette + unsharp + noise）
+    #   实测对 40 镜 1080p 成片要跑 186 秒，其中 noise（逐像素加颗粒）
+    #   是最慢的一环。而竖屏短视频上颗粒几乎看不出来，不值得为它多等三分钟。
+    #   想要调色就把 GRADE_STRENGTH 设成 1.0，不想等就设 0。
+    if float(strength or 0) <= 0:
+        import shutil as _sh
+        _sh.copy2(str(src), str(dst))
+        return dst
+
+    # 编码固定用 CPU（libx264），不用 nvenc。
+    #
+    # 实测：这台机器的 h264_nvenc 做简单转码 0.5 秒就完成，
+    # 但接上 curves + colorbalance 这条滤镜链后会**卡住**——
+    # 不报错、不出数据、CPU 空转，要等超时才返回。
+    #
+    # 预设用 ultrafast 而不是 fast：这套滤镜是 CPU 瓶颈，
+    # 编码档位降一档能省三分之一时间，画质差异在竖屏上几乎看不出来。
+    enc = "libx264"
     cmd = [ffmpeg_path(), "-y", "-i", str(src),
            "-vf", vf + ",format=yuv420p",
            "-c:v", enc, "-pix_fmt", "yuv420p",
-           "-preset", "fast", "-crf", "19",
+           "-preset", "ultrafast", "-crf", "20",
            "-an", str(dst)]
-    try:
-        _run(cmd)
-    except Exception:  # noqa: BLE001
-        # 某些滤镜输出格式 NVENC 不认，退回 CPU 编码
-        cmd[cmd.index(enc)] = "libx264"
-        _run(cmd)
+    _run(cmd, timeout=300)
     return dst

@@ -29,7 +29,7 @@ class SynthBGM(BGMProvider):
         try:
             plan = _video.build_bgm_plan(shots, chapter_dir)
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("BGM 编排失败：%s" % exc, provider="synth") from exc
+            raise ProviderError(f"BGM 编排失败：{exc}", provider="synth") from exc
 
         if not plan:
             return BGMResult(path=None, plan=[], cost=Cost.zero())

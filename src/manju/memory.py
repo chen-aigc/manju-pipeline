@@ -73,7 +73,7 @@ class Memory:
                     print("[memory] 主文件损坏，已从备份恢复")
                 return
             except Exception as exc:  # noqa: BLE001
-                print("[memory] %s 解析失败：%r" % (src.name, exc))
+                print(f"[memory] {src.name} 解析失败：{exc!r}")
 
         if self.path.exists():
             self.corrupt = True
@@ -177,12 +177,12 @@ class Memory:
 
     # ---------------- 制作状态 ----------------
     def update_production(self, chapter, **fields):
-        key = "chapter_%03d" % int(chapter)
+        key = f"chapter_{int(chapter):03d}"
         rec = self.data["production"].setdefault(key, {})
         rec.update(fields)
 
     def get_production(self, chapter):
-        return self.data["production"].get("chapter_%03d" % int(chapter)) or {}
+        return self.data["production"].get(f"chapter_{int(chapter):03d}") or {}
 
     # ---------------- 剧情 ----------------
     def set_plot(self, chapter=None, progress=None, foreshadowing=None):
@@ -205,6 +205,69 @@ class Memory:
             return
         self.data["rolling_summary"].append(text)
         self.data["rolling_summary"] = self.data["rolling_summary"][-max_items:]
+
+    # ---------------- 语义记忆 ----------------
+    def _semantic(self):
+        """惰性创建语义记忆库（没有 embedder 时返回 None）。"""
+        if getattr(self, "_vm", "unset") != "unset":
+            return self._vm
+
+        self._vm = None
+        try:
+            from . import config
+            if not getattr(config, "MEMORY_SEMANTIC_RETRIEVE", True):
+                return None
+
+            from .core.vector_mem import VectorMemory
+            from .plugins import registry
+            registry.load_all()
+            emb = registry.make("embedding")
+            if emb is None or not emb.available():
+                return None
+            self._vm = VectorMemory(self.path.parent, emb)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[memory] 语义记忆不可用（退回最近 N 条）：{exc}")
+            self._vm = None
+        return self._vm
+
+    def remember(self, text, kind="summary", shot=0):
+        """写一条语义记忆（带去重）。
+
+        kind: summary / event / dialogue / note
+        """
+        text = (text or "").strip()
+        if not text:
+            return 0
+
+        # 无论语义库是否可用，都先写进滚动摘要（兜底）
+        self.add_summary(text)
+        self.save()
+
+        vm = self._semantic()
+        if vm is None:
+            return 0
+        try:
+            return vm.add(text, kind=kind, shot=shot,
+                          chapter=self.data["plot"].get("chapter", 0) or 0)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[memory] 语义写入失败（继续）：{exc}")
+            return 0
+
+    def recall(self, query, k=5, exclude_shots=None):
+        """按语义检索相关记忆。
+
+        没开语义检索或不可用时，退回「最近 N 条摘要」。
+        """
+        vm = self._semantic()
+        if vm is None:
+            return [{"text": t, "kind": "summary", "shot": 0, "score": 0.0}
+                    for t in self.data["rolling_summary"][-int(k):]]
+        try:
+            return vm.retrieve(query, k=k, exclude_shots=exclude_shots)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[memory] 语义检索失败（退回最近）：{exc}")
+            return [{"text": t, "kind": "summary", "shot": 0, "score": 0.0}
+                    for t in self.data["rolling_summary"][-int(k):]]
 
     # ---------------- 上下文 ----------------
     def context(self, stage="script", shot=None, max_chars=DEFAULT_MAX_CHARS):
@@ -235,16 +298,12 @@ class Memory:
         if chars:
             lines = []
             for name, c in chars.items():
-                lines.append("- %s：外貌=%s；状态=%s" % (
-                    name, c.get("appearance_prompt") or "未定义",
-                    c.get("state") or "正常"))
+                lines.append(f'- {name}：外貌={c.get("appearance_prompt") or "未定义"}；状态={c.get("state") or "正常"}')
             parts.append("【角色设定】\n" + "\n".join(lines))
 
         props = self.data["props"]
         if props:
-            lines = ["- %s：%s（在%s）" % (
-                n, p.get("appearance_en") or "未定义",
-                p.get("location") or p.get("holder") or "未知")
+            lines = [f'- {n}：{p.get("appearance_en") or "未定义"}（在{p.get("location") or p.get("holder") or "未知"}）'
                 for n, p in props.items()]
             parts.append("【关键道具】\n" + "\n".join(lines))
 
@@ -254,14 +313,30 @@ class Memory:
 
         plot = self.data["plot"]
         if plot.get("progress"):
-            parts.append("【剧情进度】第 %s 章，%s"
-                         % (plot.get("chapter", 0), plot["progress"]))
+            parts.append(f'【剧情进度】第 {plot.get("chapter", 0)} 章，{plot["progress"]}')
         if plot.get("foreshadowing"):
             parts.append("【未回收伏笔】" + "、".join(plot["foreshadowing"]))
 
         summary = self.data["rolling_summary"]
         if summary:
-            parts.append("【前情摘要】\n" + "\n".join(summary[-5:]))
+            # 有语义检索时，按当前镜的描述挑相关的前情；
+            # 没有就退回最近 5 条（老行为）。
+            picked = None
+            if shot:
+                q = " ".join(str(shot.get(f) or "")
+                             for f in ("narration", "action", "image_prompt",
+                                       "scene")
+                             ).strip()
+                if q:
+                    try:
+                        hits = self.recall(q, k=5)
+                        if hits:
+                            picked = [h["text"] for h in hits]
+                    except Exception:  # noqa: BLE001
+                        picked = None
+            if picked is None:
+                picked = summary[-5:]
+            parts.append("【前情摘要】\n" + "\n".join(picked))
 
         return "\n\n".join(parts)
 
@@ -276,18 +351,43 @@ class Memory:
             for n, c in picked:
                 bits = [c.get("appearance_en") or c.get("appearance_prompt") or ""]
                 if c.get("seed"):
-                    bits.append("seed=%s" % c["seed"])
-                lines.append("- %s：%s" % (n, "，".join(b for b in bits if b)))
+                    bits.append(f'seed={c["seed"]}')
+                lines.append(f'- {n}：{"，".join(b for b in bits if b)}')
             parts.append("【角色】\n" + "\n".join(lines))
 
         props = self.data["props"]
         if props:
-            lines = ["- %s：%s" % (n, p.get("appearance_en") or "")
-                     for n, p in list(props.items())[:4]]
-            parts.append("【道具】\n" + "\n".join(lines))
+            # 只取这一镜真实需要的道具，不要全部塞进去。
+            #
+            # 旧版是 `list(props.items())[:4]`——不管这镜有没有，
+            # 前 4 个道具一律拼进 prompt。镜 02 只是睫毛上的雪花，
+            # 却被塞进铜盆和铠甲的外形描述，模型会照着画出来。
+            #
+            # 现在按这一镜的 prop / props_in_frame 精确匹配，
+            # 匹配不上就不给——道具库是「锁定外观用」，不是「补充元素用」。
+            from .core.prop_lib import props_for_shot
+            want = props_for_shot(shot or {}, props)
+            lines = []
+            for item in want:
+                ap = item.get("appearance") or ""
+                if ap:
+                    lines.append(f'- {item["name"]}：{ap}')
+                else:
+                    # 没写外观也要提一句名字，至少让模型知道有这个物件
+                    lines.append(f'- {item["name"]}')
+            if lines:
+                parts.append("【道具】\n" + "\n".join(lines))
 
-        if (shot or {}).get("scene"):
-            parts.append("【场景】" + str(shot["scene"]))
+        # 场景不在这里拼。
+        #
+        # 原因是权重失衡：image_prompt 本身就会提到场景，
+        # 旧版这里再拼一次场景描述，orchestrator 还会在尾部追一句
+        # 「场景色调统一为：...」作为强指令——场景一共出现三次，
+        # 而人物只出现两次（prompt + 这里）。
+        # 实测这类 prompt 会画出「环境很对但人物占比偏小」的构图。
+        #
+        # 现在场景由 orchestrator 的 build_scene_clause 统一负责，
+        # 这里只出角色和道具，两边权重回到平衡。
 
         return "\n\n".join(p for p in parts if p.strip())
 
@@ -297,7 +397,7 @@ class Memory:
         names = (shot or {}).get("characters") or []
         picked = [(n, chars[n]) for n in names if n in chars]
         if picked:
-            lines = ["- %s：音色=%s" % (n, c.get("voice") or "默认")
+            lines = [f'- {n}：音色={c.get("voice") or "默认"}'
                      for n, c in picked]
             parts.append("【音色】\n" + "\n".join(lines))
         return "\n\n".join(parts)
@@ -324,6 +424,4 @@ class Memory:
         return cut.rstrip() + suffix
 
     def __repr__(self):
-        return "<Memory %s chars=%d props=%d ch=%s>" % (
-            self.path.name, len(self.data["characters"]),
-            len(self.data["props"]), self.data["plot"].get("chapter"))
+        return f'<Memory {self.path.name} chars={len(self.data["characters"])} props={len(self.data["props"])} ch={self.data["plot"].get("chapter")}>'

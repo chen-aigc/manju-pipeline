@@ -7,8 +7,7 @@ from pathlib import Path
 
 from ..base import LogProvider
 from ..registry import register
-from ...core import atomic
-from ...core.cost import fmt_yuan, to_yuan
+from ...core.cost import to_yuan
 
 
 @register("log", "console")
@@ -22,8 +21,7 @@ class ConsoleLog(LogProvider):
 
     def log(self, event):
         self.events.append(event)
-        line = "[%s] %s" % (event.get("stage", "-"),
-                            event.get("msg") or event.get("status") or "")
+        line = f'[{event.get("stage", "-")}] {event.get("msg") or event.get("status") or ""}'
         print("  " + line)
 
     def emit(self, out_path=None):

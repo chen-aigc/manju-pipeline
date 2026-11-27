@@ -5,7 +5,6 @@
     manju setup          只检查，报告问题
     manju setup --fix    能自动修的就修（装依赖、建目录、写配置）
 """
-import os
 import shutil
 import socket
 import subprocess
@@ -32,7 +31,7 @@ class Checker:
     def item(self, ok, label, detail="", fix_hint="", fix_fn=None):
         self.count += 1
         mark = OK if ok else (WARN if fix_hint else BAD)
-        print("%s %-22s %s" % (mark, label, detail))
+        print(f"{mark} {label:<22} {detail}")
 
         if ok:
             return True
@@ -45,12 +44,12 @@ class Checker:
                 print("     → 完成")
                 return True
             except Exception as exc:  # noqa: BLE001
-                print("     → 修复失败：%s" % exc)
+                print(f"     → 修复失败：{exc}")
                 self.problems.append((label, str(exc)))
                 return False
 
         if fix_hint:
-            print("     → %s" % fix_hint)
+            print(f"     → {fix_hint}")
         self.problems.append((label, fix_hint or detail))
         return False
 
@@ -75,7 +74,7 @@ def run_setup(fix=False):
 
     print()
     print("  漫剧工厂 · 一键体检")
-    print("  目录：%s" % root)
+    print(f"  目录：{root}")
     if not fix:
         print("  （只检查不改动；要自动修复，加 --fix）")
 
@@ -83,7 +82,7 @@ def run_setup(fix=False):
     c.head("1 / 6  Python 环境")
     ver = sys.version_info
     c.item(ver >= (3, 10), "Python 版本",
-           "%d.%d.%d" % (ver[0], ver[1], ver[2]),
+           f"{ver[0]}.{ver[1]}.{ver[2]}",
            "需要 3.10 以上，去 python.org 装 3.12")
 
     c.item(sys.prefix != sys.base_prefix or True, "运行位置", sys.executable)
@@ -113,7 +112,7 @@ def run_setup(fix=False):
                 [sys.executable, "-m", "pip", "install", "-q"] + missing,
                 stdout=subprocess.DEVNULL)
         c.item(False, "安装缺失依赖",
-               "缺 %d 个" % len(missing),
+               f"缺 {len(missing)} 个",
                "运行： pip install " + " ".join(missing),
                fix_fn=_install)
 
@@ -197,7 +196,7 @@ def run_setup(fix=False):
         total, used, free = shutil.disk_usage(root)
         free_gb = free / (1024 ** 3)
         c.item(free_gb > 5, "剩余空间",
-               "%.1f GB 可用（共 %.0f GB）" % (free_gb, total / (1024 ** 3)),
+               f"{free_gb:.1f} GB 可用（共 {total / (1024 ** 3):.0f} GB）",
                "低于 5GB 建议清理 projects/*/history")
     except OSError as exc:
         c.item(False, "剩余空间", str(exc)[:40])
@@ -209,20 +208,19 @@ def run_setup(fix=False):
                    if f.is_file())
         n_proj = len([d for d in projects_dir.iterdir()
                       if d.is_dir() and not d.name.startswith("_")])
-        print("   %-22s %d 个项目，共 %.0f MB"
-              % ("项目占用", n_proj, size / 1024 / 1024))
+        print(f'   {"项目占用":<22} {n_proj} 个项目，共 {size / 1024 / 1024:.0f} MB')
 
     # ---------------- 总结 ----------------
     print("\n" + "=" * 52)
     if not c.problems:
-        print("  %s 全部正常，可以开始用了" % OK)
+        print(f"  {OK} 全部正常，可以开始用了")
         print("\n  下一步：")
         print("     manju web         启动网页界面")
         print("     manju run 剧名 --chapter 1   命令行跑一集")
     else:
-        print("  发现 %d 个问题：" % len(c.problems))
+        print(f"  发现 {len(c.problems)} 个问题：")
         for label, hint in c.problems:
-            print("    · %s：%s" % (label, hint))
+            print(f"    · {label}：{hint}")
         if c.fixed:
             print("\n  已自动修复 %d 项：%s" % (len(c.fixed), "、".join(c.fixed)))
         if not fix:

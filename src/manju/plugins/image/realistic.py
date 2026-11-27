@@ -14,13 +14,11 @@
     3. 实现下面的 generate()，参照 plugins/image/comfyui.py 的写法
        （改 workflow 的 ckpt_name、steps、cfg 即可）
 """
-import time
-from pathlib import Path
 
-from ..base import ImageProvider, ImageResult, ProviderError
+from ..base import ImageProvider, ProviderError
 from ..registry import register
 from ... import config
-from ...core.cost import Cost, to_si
+from ...core.cost import to_si
 
 
 @register("image", "realistic")
@@ -42,10 +40,7 @@ class RealisticImage(ImageProvider):
 
     def generate(self, prompt, negative, seed, size, ref_image=None, **kwargs):
         raise ProviderError(
-            "真人写实出图还没实现。\n"
-            "  方案一（推荐）：把「画图」换成 sdwebui 或 openai_image，用写实模型/云端出图\n"
-            "  方案二：按 plugins/image/realistic.py 顶部注释补完 generate()\n"
-            "  当前配置 REALISTIC_MODEL=%r" % (config.REALISTIC_MODEL or "",),
+            f'真人写实出图还没实现。\n  方案一（推荐）：把「画图」换成 sdwebui 或 openai_image，用写实模型/云端出图\n  方案二：按 plugins/image/realistic.py 顶部注释补完 generate()\n  当前配置 REALISTIC_MODEL={config.REALISTIC_MODEL or ""!r}',
             provider="realistic", retryable=False)
 
     def head_ok(self, path):
@@ -77,10 +72,7 @@ class SDXLImage(ImageProvider):
 
     def generate(self, prompt, negative, seed, size, ref_image=None, **kwargs):
         raise ProviderError(
-            "SDXL 出图还没实现。\n"
-            "  6 GB 显存跑 1080×1920 会爆，建议改 832×1216 后放大；\n"
-            "  或直接用云端出图（openai_image）。\n"
-            "  当前 SDXL_MODEL=%r" % (getattr(config, "SDXL_MODEL", "") or "",),
+            f'SDXL 出图还没实现。\n  6 GB 显存跑 1080×1920 会爆，建议改 832×1216 后放大；\n  或直接用云端出图（openai_image）。\n  当前 SDXL_MODEL={getattr(config, "SDXL_MODEL", "") or ""!r}',
             provider="sdxl", retryable=False)
 
     def head_ok(self, path):

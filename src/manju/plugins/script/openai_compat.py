@@ -73,18 +73,16 @@ class OpenAICompatScript(ScriptProvider):
                 data = json.loads(resp.read().decode("utf-8", "replace"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:300]
-            raise ProviderError("%s 返回 %s：%s"
-                                % (self.name, exc.code, detail),
+            raise ProviderError(f"{self.name} 返回 {exc.code}：{detail}",
                                 provider=self.name) from exc
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("%s 调用失败：%s" % (self.name, exc),
+            raise ProviderError(f"{self.name} 调用失败：{exc}",
                                 provider=self.name) from exc
 
         try:
             text = data["choices"][0]["message"]["content"]
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("%s 返回格式异常：%s"
-                                % (self.name, str(data)[:200]),
+            raise ProviderError(f"{self.name} 返回格式异常：{str(data)[:200]}",
                                 provider=self.name) from exc
 
         return text, data.get("usage") or {}
@@ -114,16 +112,14 @@ class OpenAICompatScript(ScriptProvider):
         user = []
         if ctx:
             user.append(ctx)
-        user.append("【本章要求】第 %d 章，拆成约 %d 个镜头。\n【素材】%s"
-                    % (chapter, int(target_shots or 40), source or "自由发挥"))
+        user.append(f'【本章要求】第 {chapter} 章，拆成约 {int(target_shots or 40)} 个镜头。\n【素材】{source or "自由发挥"}')
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": "\n\n".join(user)}]
 
         text, usage = self._chat(messages)
         data = llm._extract_json(text)
         if not data or not data.get("shots"):
-            raise ProviderError("%s 返回的 JSON 里没有 shots，模型：%s"
-                                % (self.name, self._model()), provider=self.name)
+            raise ProviderError(f"{self.name} 返回的 JSON 里没有 shots，模型：{self._model()}", provider=self.name)
 
         data.setdefault("chapter", chapter)
         for i, s in enumerate(data["shots"], 1):
@@ -133,8 +129,7 @@ class OpenAICompatScript(ScriptProvider):
             try:
                 memory.set_plot(chapter=chapter,
                                 progress=(data.get("summary") or "")[:200])
-                memory.add_summary("第%d章：%s" % (chapter,
-                                                  (data.get("summary") or "")[:120]))
+                memory.add_summary(f'第{chapter}章：{(data.get("summary") or "")[:120]}')
             except Exception:  # noqa: BLE001
                 pass
 

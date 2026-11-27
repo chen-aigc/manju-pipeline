@@ -55,7 +55,7 @@ class CloudVideoBase(VideoProvider):
             with urllib.request.urlopen(url, timeout=300) as r:
                 raw = r.read()
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("下载视频失败：%s" % exc,
+            raise ProviderError(f"下载视频失败：{exc}",
                                 provider=self.name) from exc
         atomic.atomic_write_bytes(out_path, raw,
                                   verify=integrity.validate_video)
@@ -65,8 +65,7 @@ class CloudVideoBase(VideoProvider):
                  first_frame=None, last_frame=None):
         t0 = time.time()
         if not self.available():
-            raise ProviderError("%s 未配置 API Key（%s）"
-                                % (self.name, self.env_key),
+            raise ProviderError(f"{self.name} 未配置 API Key（{self.env_key}）",
                                 provider=self.name, retryable=False)
 
         task_id = self._submit(image, prompt, duration)
@@ -77,7 +76,7 @@ class CloudVideoBase(VideoProvider):
             time.sleep(self.poll_interval)
             done, url, err = self._poll(task_id)
             if err:
-                raise ProviderError("%s 生成失败：%s" % (self.name, err),
+                raise ProviderError(f"{self.name} 生成失败：{err}",
                                     provider=self.name,
                                     cost=self.cost_estimate(duration))
             if not done:
@@ -96,7 +95,7 @@ class CloudVideoBase(VideoProvider):
                                           "seconds": duration}),
                                elapsed=time.time() - t0)
 
-        raise ProviderError("%s 等待超时（%d 秒）" % (self.name, self.max_wait),
+        raise ProviderError(f"{self.name} 等待超时（{self.max_wait} 秒）",
                             provider=self.name,
                             cost=self.cost_estimate(duration))
 
@@ -110,12 +109,10 @@ class CloudVideoBase(VideoProvider):
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8", "replace"))
         except urllib.error.HTTPError as exc:
-            raise ProviderError("%s HTTP %s：%s"
-                                % (self.name, exc.code,
-                                   exc.read().decode("utf-8", "replace")[:200]),
+            raise ProviderError(f'{self.name} HTTP {exc.code}：{exc.read().decode("utf-8", "replace")[:200]}',
                                 provider=self.name) from exc
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("%s 请求失败：%s" % (self.name, exc),
+            raise ProviderError(f"{self.name} 请求失败：{exc}",
                                 provider=self.name) from exc
 
     def _get(self, url, headers=None, timeout=60):
@@ -126,12 +123,10 @@ class CloudVideoBase(VideoProvider):
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8", "replace"))
         except urllib.error.HTTPError as exc:
-            raise ProviderError("%s HTTP %s：%s"
-                                % (self.name, exc.code,
-                                   exc.read().decode("utf-8", "replace")[:200]),
+            raise ProviderError(f'{self.name} HTTP {exc.code}：{exc.read().decode("utf-8", "replace")[:200]}',
                                 provider=self.name) from exc
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("%s 请求失败：%s" % (self.name, exc),
+            raise ProviderError(f"{self.name} 请求失败：{exc}",
                                 provider=self.name) from exc
 
     def _image_b64(self, image):
@@ -205,9 +200,7 @@ class HailuoVideo(CloudVideoBase):
             fid = d.get("file_id")
             if not fid:
                 return False, None, "没有 file_id"
-            f = self._get("https://api.minimax.chat/v1/files/retrieve"
-                          "?GroupId=%s&file_id=%s"
-                          % (config.HAILUO_GROUP_ID, fid), self._headers())
+            f = self._get(f"https://api.minimax.chat/v1/files/retrieve?GroupId={config.HAILUO_GROUP_ID}&file_id={fid}", self._headers())
             url = ((f.get("file") or {}).get("download_url"))
             return (True, url, None) if url else (False, None, "没有下载地址")
         if status == "Fail":

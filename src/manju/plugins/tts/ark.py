@@ -225,8 +225,7 @@ class ArkTTS(TTSProvider):
             body = e.read().decode('utf-8', 'replace')[:400]
             if 'not granted' in body:
                 raise ProviderError(
-                    "该音色的资源未开通（%s → %s）：%s"
-                    % (speaker, resource, body[:200]),
+                    f"该音色的资源未开通（{speaker} → {resource}）：{body[:200]}",
                     provider="ark", retryable=False)
             if 'Invalid X-Api-Key' in body:
                 raise ProviderError(
@@ -234,17 +233,16 @@ class ArkTTS(TTSProvider):
                     "不是方舟的 ARK_API_KEY", provider="ark",
                     retryable=False)
             raise ProviderError(
-                "火山 TTS 返回 %d：%s" % (e.code, body),
+                f"火山 TTS 返回 {e.code}：{body}",
                 provider="ark") from e
         except Exception as e:
-            raise ProviderError("火山 TTS 请求失败：%r" % e,
+            raise ProviderError(f"火山 TTS 请求失败：{e!r}",
                                 provider="ark") from e
 
         audio_bytes = self._parse_sse(raw)
         if not audio_bytes:
             raise ProviderError(
-                "火山 TTS 没有返回音频（响应：%s）"
-                % raw[:300].decode('utf-8', 'replace'),
+                f"火山 TTS 没有返回音频（响应：{raw[:300].decode('utf-8', 'replace')}）",
                 provider="ark")
 
         out_path = Path(out)
@@ -253,7 +251,7 @@ class ArkTTS(TTSProvider):
 
         ok, why = integrity.validate_audio(out_path)
         if not ok:
-            raise ProviderError("音频校验失败：%s" % why, provider="ark")
+            raise ProviderError(f"音频校验失败：{why}", provider="ark")
 
         dur = _probe_duration(out_path)
 

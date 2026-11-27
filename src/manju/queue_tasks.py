@@ -27,7 +27,7 @@ _project_busy = {}   # project -> task_id
 
 
 def _task_path(project, task_id):
-    return Path(config.PROJECTS_DIR) / project / "tasks" / ("%s.json" % task_id)
+    return Path(config.PROJECTS_DIR) / project / "tasks" / (f"{task_id}.json")
 
 
 def _persist(task):
@@ -44,7 +44,7 @@ def submit(project, fn, *args, **kwargs):
     with _lock:
         busy = _project_busy.get(project)
         if busy and _tasks.get(busy, {}).get("status") in ("queued", "running"):
-            raise RuntimeError("该项目已有任务在跑：%s" % busy)
+            raise RuntimeError(f"该项目已有任务在跑：{busy}")
 
         task_id = uuid.uuid4().hex[:12]
         task = {
@@ -108,7 +108,7 @@ def get(task_id):
     # 内存没有就去磁盘找
     root = Path(config.PROJECTS_DIR)
     if root.exists():
-        for f in root.glob("*/tasks/%s.json" % task_id):
+        for f in root.glob(f"*/tasks/{task_id}.json"):
             try:
                 return json.loads(f.read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001

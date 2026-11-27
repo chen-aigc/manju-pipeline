@@ -50,7 +50,6 @@ def slice_line(text, duration, cap):
     不会出现「最后一段特别长」的问题。
     """
     import re as _re
-    import math
 
     text = str(text or "").strip()
     if not text:
@@ -202,9 +201,9 @@ def build_sub_shots(shot, total_duration, line_durations=None):
     if line_durations and len(line_durations) == len(lines):
         real = list(line_durations)
     else:
-        est = sum(_estimate_duration("%s%s" % (r, t)) for r, t, _ in lines) or 1.0
+        est = sum(_estimate_duration(f"{r}{t}") for r, t, _ in lines) or 1.0
         scale = total_duration / est
-        real = [_estimate_duration("%s%s" % (r, t)) * scale for r, t, _ in lines]
+        real = [_estimate_duration(f"{r}{t}") * scale for r, t, _ in lines]
 
     shot_type = shot.get("shot_type") or ""
 
@@ -225,7 +224,7 @@ def build_sub_shots(shot, total_duration, line_durations=None):
         # 放不进一个镜头就切段——这是「镜头数变多」的关键
         for frag, frag_dur in slice_line(text, dur, cap):
             mv = moves[len(subs) % len(moves)]
-            display = ("%s：%s" % (role, frag)) if role and role != "旁白" else frag
+            display = (f"{role}：{frag}") if role and role != "旁白" else frag
             subs.append({
                 "index": len(subs) + 1,
                 "role": role,

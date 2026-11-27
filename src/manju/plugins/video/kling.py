@@ -122,7 +122,7 @@ class KlingVideo(VideoProvider):
         res = self._resolution()
         for kw, table in PRICE_UNITS.items():
             if kw in m:
-                return table.get(res) or list(table.values())[0]
+                return table.get(res) or next(iter(table.values()))
         return 1.0
 
     def cost_estimate(self, duration=5.0):
@@ -154,11 +154,11 @@ class KlingVideo(VideoProvider):
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", "replace")[:300]
             raise ProviderError(
-                "可灵 HTTP %s：%s" % (exc.code, body),
+                f"可灵 HTTP {exc.code}：{body}",
                 provider="kling",
                 retryable=exc.code in (429, 500, 502, 503, 504)) from exc
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("可灵请求失败：%s" % exc,
+            raise ProviderError(f"可灵请求失败：{exc}",
                                 provider="kling") from exc
 
     @staticmethod
@@ -166,8 +166,7 @@ class KlingVideo(VideoProvider):
         """统一处理 {code,message,data} 结构。"""
         code = data.get("code")
         if code not in (0, None):
-            raise ProviderError("可灵返回错误 code=%s：%s"
-                                % (code, data.get("message")),
+            raise ProviderError(f'可灵返回错误 code={code}：{data.get("message")}',
                                 provider="kling")
         return data.get("data")
 
@@ -200,7 +199,7 @@ class KlingVideo(VideoProvider):
                 req.add_header("Content-Type", "application/json")
                 with urllib.request.urlopen(req, timeout=20) as r:
                     r.read()
-                return True, "Key 可用（base=%s model=%s）" % (base, self._model())
+                return True, f"Key 可用（base={base} model={self._model()}）"
             except urllib.error.HTTPError as exc:
                 code = exc.code
                 body = exc.read().decode("utf-8", "replace")[:200]
@@ -208,14 +207,14 @@ class KlingVideo(VideoProvider):
                     # 鉴权过了，只是这个接口参数不全
                     note = ""
                     if base != self._base():
-                        note = "；建议 .env 设 KLING_BASE_URL=%s" % base
-                    return True, "Key 可用（base=%s）%s" % (base, note)
+                        note = f"；建议 .env 设 KLING_BASE_URL={base}"
+                    return True, f"Key 可用（base={base}）{note}"
                 if code in (401, 403):
-                    last = "HTTP %s：%s" % (code, body)
+                    last = f"HTTP {code}：{body}"
                     continue
-                last = "HTTP %s：%s" % (code, body)
+                last = f"HTTP {code}：{body}"
             except Exception as exc:  # noqa: BLE001
-                last = "连接失败：%s" % exc
+                last = f"连接失败：{exc}"
 
         return False, last[:200] or "无法连接任一节点"
 
@@ -232,7 +231,7 @@ class KlingVideo(VideoProvider):
             fmt = str(getattr(config, "KLING_IMAGE_FORMAT", "data_uri"))
             if fmt == "base64":
                 return b64
-            return "data:image/%s;base64,%s" % (ext, b64)
+            return f"data:image/{ext};base64,{b64}"
         return str(image)          # 已经是 URL
 
     def generate(self, image, prompt, duration=3.0,
@@ -269,8 +268,7 @@ class KlingVideo(VideoProvider):
         info = self._unwrap(created) or {}
         task_id = info.get("id") or info.get("task_id")
         if not task_id:
-            raise ProviderError("可灵没有返回 task id：%s"
-                                % str(created)[:200], provider="kling")
+            raise ProviderError(f"可灵没有返回 task id：{str(created)[:200]}", provider="kling")
 
         deadline = time.time() + self.max_wait
         out = self.config.get("out_path")
@@ -287,8 +285,7 @@ class KlingVideo(VideoProvider):
             status = str(item.get("status") or "").lower()
 
             if status == "failed":
-                raise ProviderError("可灵生成失败：%s"
-                                    % (item.get("message") or "未知原因"),
+                raise ProviderError(f'可灵生成失败：{item.get("message") or "未知原因"}',
                                     provider="kling",
                                     cost=self.cost_estimate(secs))
             if status != "succeeded":
@@ -333,7 +330,7 @@ class KlingVideo(VideoProvider):
                                pending=False, duration=secs, cost=cost,
                                elapsed=time.time() - t0)
 
-        raise ProviderError("可灵等待超时（%d 秒）" % self.max_wait,
+        raise ProviderError(f"可灵等待超时（{self.max_wait} 秒）",
                             provider="kling",
                             cost=self.cost_estimate(secs))
 
@@ -344,7 +341,7 @@ class KlingVideo(VideoProvider):
             with urllib.request.urlopen(req, timeout=300) as r:
                 raw = r.read()
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError("下载可灵视频失败：%s" % exc,
+            raise ProviderError(f"下载可灵视频失败：{exc}",
                                 provider="kling") from exc
         atomic.atomic_write_bytes(out_path, raw,
                                   verify=integrity.validate_video)
