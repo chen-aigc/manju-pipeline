@@ -114,6 +114,28 @@ COMFY_WORKFLOW = env("COMFY_WORKFLOW", str(ROOT / "assets" / "workflow_api.json"
 IMAGE_DRAFT_W, IMAGE_DRAFT_H = 720, 1280     # 抽卡尺寸（原生 9:16）
 IMAGE_FINAL_W, IMAGE_FINAL_H = 1080, 1920    # 直接到视频分辨率（9:16）
 
+# ---------------- 角色 LoRA（可随时关）----------------
+#
+# 为什么加这个：
+#     跨镜换脸是这个项目最大的短板 —— 实测分镜图之间人脸余弦只有 0.32。
+#     2026-11-28 训了月白角色 LoRA（SD1.5 / Counterfeit），ComfyUI 出图验证
+#     与角色参考图的相似度 0.72，基本追平「同角色参考图之间」的上限 0.71。
+#
+# 为什么默认关闭（空字符串）：
+#     1. LoRA 只对 SD1.5 底模有效，SDXL 工作流里没有 LoraLoader 节点；
+#     2. 不同角色要不同的 LoRA，写死等于绑死一个月白；
+#     3. 别人拿到这套代码时，assets/loras 里可能根本没有对应的文件 ——
+#        默认开着会直接报错。所以默认关，谁要用谁在设置页打开。
+#
+# 怎么开：
+#     设置页 → 输出 → 本地出图 → 角色 LoRA 选 yuebai_v1；或者 .env 里
+#     COMFY_LORA=yuebai_v1.safetensors
+# 怎么关：
+#     同一处选「关闭」，或把 COMFY_LORA 清空。改完立刻生效，不用重启。
+COMFY_LORA = env("COMFY_LORA", "")
+# 强度：实测 0.7~0.9 比较稳；>1.0 会把画风一起拉歪；0 = 无效（要关请清空名称）
+COMFY_LORA_STRENGTH = float(env("COMFY_LORA_STRENGTH", "0.8") or 0.8)
+
 # ---------------- 成片输出分辨率 ----------------
 # 720p / 1080p / 4k。4k 走本地 Lanczos 超分（免费），
 # 想真原生 4K 就把 VIDEO_PROVIDER 换成 kling 并在 resolution 里指定。
