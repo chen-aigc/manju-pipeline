@@ -271,6 +271,90 @@ class _HttpLimiter:
 http_limiter = _HttpLimiter()
 
 
+# ---------------------------------------------------------------------------
+# 安全响应头 + CSRF 防护
+#
+# 为什么需要（2026-11-28 实测确认过现状）：
+#   之前完全没有安全边界 ——
+#       · 响应头里没有 X-Frame-Options（页面能被任意网站 iframe 嵌进去做点击劫持）
+#       · 没有 nosniff（浏览器可能把上传的 .txt 当脚本执行）
+#       · 没有 Origin 校验（CSRF：你开着服务浏览任意网页，那个网页可以往
+#         127.0.0.1:8501 发 POST 改配置/删项目）
+#   实测：无任何 token 调 POST /api/settings 返回 200，配置真的被改了。
+#
+# CSRF 为什么只查 Origin/Referer、不要求它们必须存在：
+#   浏览器发跨站 POST 一定会带 Origin；命令行（curl / 我们的测试脚本 / 启动检查）
+#   不带 Origin。所以「有 Origin 就校验、没有就放行」既挡住浏览器 CSRF，
+#   又不影响脚本和测试。这是常见做法（Django 的 CSRF_TRUSTED_ORIGINS 同理）。
+#
+# 为什么用 DENY 而不是 SAMEORIGIN：
+#   这个应用没有任何需要被 iframe 嵌入的页面。DENY 更严格。
+# ---------------------------------------------------------------------------
+
+_STATE_CHANGING = ("POST", "PUT", "PATCH", "DELETE")
+
+
+def _origin_allowed(value: str, host: str) -> bool:
+    """value 是不是「和当前 host 同源」。
+
+    同源 = scheme + host + port 全一致。
+    这里只比 host:port（scheme 在反代场景下可能是 http→https，
+    比 scheme 会误杀；本项目也没有反代部署）。
+    """
+    from urllib.parse import urlsplit
+
+    if not value:
+        return True
+    if value == "null":
+        # file:// 页面或沙箱 iframe 会发 Origin: null —— 一律拒绝
+        return False
+    try:
+        netloc = urlsplit(value).netloc
+    except ValueError:
+        return False
+    return netloc.lower() == (host or "").lower()
+
+
+def _csrf_ok(request: Request) -> bool:
+    """状态变更请求的同源校验。GET/HEAD 不检查（只读不影响数据）。"""
+    host = request.headers.get("host", "")
+    origin = request.headers.get("origin")
+    if origin is not None:
+        return _origin_allowed(origin, host)
+    referer = request.headers.get("referer")
+    if referer:
+        return _origin_allowed(referer, host)
+    return True          # 无 Origin/Referer → 命令行或测试，放行
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    """最外层中间件：CSRF 校验 + 安全响应头。
+
+    放在最后一个注册，所以它是最外层 —— 所有响应（包括鉴权 401、
+    限流 429、异常 500）都会带上安全头。
+    """
+    if request.method in _STATE_CHANGING and not _csrf_ok(request):
+        return JSONResponse(
+            {"detail": "跨站请求被拒绝（Origin 与本机不同源）"},
+            status_code=403)
+
+    response = await call_next(request)
+
+    # 防点击劫持：不允许被 iframe 嵌入
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    # 防 MIME 嗅探：别把上传的文件当脚本跑
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    # 不把本站 URL 带给外站
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    # 新窗口不共享进程（配合 window.opener 攻击）
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    # frame-ancestors 是 X-Frame-Options 的现代替代，给不认老头的浏览器兜底
+    response.headers.setdefault("Content-Security-Policy",
+                                "frame-ancestors 'none'")
+    return response
+
+
 @app.middleware("http")
 async def ratelimit_middleware(request: Request, call_next):
     """HTTP 限流（在鉴权之前）。"""
@@ -3848,6 +3932,34 @@ EDITABLE = (
 )
 
 
+# 前端只读展示「某个密钥有没有填」，永远不返回值本身。
+#
+# 为什么只给布尔：
+#   密钥类配置故意不能在线编辑（安全设计）。但用户需要一个地方确认
+#   「我到底填了没有、要不要去改 .env」。给个「已配置 / 未配置」就够，
+#   连长度都不给 —— 长度能缩小爆破范围。
+KEY_STATUS = (
+    ("LLM_API_KEY", "写剧本（大模型）", True),
+    ("ARK_API_KEY", "出图 / 出视频 / 配音（火山方舟）", True),
+    ("VOLC_TTS_TOKEN", "火山语音独立 token（可选）", False),
+    ("FEISHU_SECRET", "飞书通知（可选）", False),
+)
+
+
+def _key_status():
+    """返回 [{name, label, set, required}]。绝不包含值。"""
+    out = []
+    for name, label, required in KEY_STATUS:
+        raw = getattr(config, name, "") or ""
+        out.append({
+            "name": name,
+            "label": label,
+            "set": bool(str(raw).strip()),
+            "required": required,
+        })
+    return out
+
+
 @app.get("/api/settings")
 def get_settings():
     from ..plugins import registry
@@ -3856,6 +3968,8 @@ def get_settings():
         "providers": registry.registry_snapshot(),
         "env_path": str(config.ROOT / ".env"),
         "style_presets": getattr(config, "IMAGE_STYLE_PRESETS", {}),
+        # 只给「填了没」，不给值。改密钥仍然要手动改 .env + 重启。
+        "keys": _key_status(),
     }
 
 
