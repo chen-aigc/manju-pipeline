@@ -40,3 +40,14 @@ echo.
 pause
 
 notepad ".env"
+
+echo.
+echo   --------------------------------------------------
+echo     正在检查配置（不花钱）
+echo   --------------------------------------------------
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" -X utf8 检查配置.py
+) else (
+    echo   [!] 还没装依赖，先双击「一键安装.bat」
+)
+echo.
