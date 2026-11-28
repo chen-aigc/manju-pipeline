@@ -354,6 +354,21 @@ AUTO_CHECK_VIDEO = env("AUTO_CHECK_VIDEO", "1").lower() not in (
 VIDEO_FIRST_SIM = env("VIDEO_FIRST_SIM", "0.82")   # 第一帧 vs 输入图
 VIDEO_DRIFT_SIM = env("VIDEO_DRIFT_SIM", "0.55")   # 中间/结尾 vs 第一帧
 
+# 视频提示词（2026-11-28 加）
+#
+# 改之前：编排层给视频模型传的是 shot["image_prompt_en"] 一句静态描述，
+#         action_en / env_motion / camera / emotion_en 全被丢掉，
+#         所以成片是「静帧 + 轻微晃动」。
+# 现在：core/video_prompt.py 专门拼「只驱动运动」的提示词。
+# VIDEO_PROMPT=motion（默认）用新逻辑；VIDEO_PROMPT=off 退回旧行为。
+VIDEO_PROMPT = env("VIDEO_PROMPT", "motion")
+
+# 单镜视频最长秒数。
+# 为什么默认 8 而不是引擎上限：引擎 seedance-2-5 支持 30 秒、2-0 支持 15 秒，
+# 但 ¥1.51/秒（720p）时 15 秒 = ¥22.65 一条，默认放太宽容易一集跑出意外金额。
+# 要拍打斗长镜头就 .env 里调 VIDEO_MAX_SECONDS=15。
+VIDEO_MAX_SECONDS = int(env("VIDEO_MAX_SECONDS", "8"))
+
 # 预设画风（Web 设置页里可一键选）
 IMAGE_STYLE_PRESETS = {
     "水墨": ("中国水墨画风格，宣纸质感，水墨笔触明显，写意留白，"

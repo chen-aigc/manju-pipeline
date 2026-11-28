@@ -176,6 +176,69 @@ run("真实 LLM 调用", [PY, "-c", code4], timeout=120)
 
 print()
 print("=" * 74)
+print("清理测试残留")
+print("=" * 74)
+
+
+def _sweep_test_projects(rounds=6, gap=0.6):
+    """删掉 projects/__* 这类测试项目目录。
+
+    为什么必须在回归的最后（而不是在安全测试里）做一次：
+        安全测试是打真实服务的，它提交的任务会被取消，但**取消是协作式的** ——
+        客户端进程退出之后，服务里的流水线线程可能还要几百毫秒才真正结束，
+        结束前会 mkdir + 写一次 state.json，把刚删掉的
+        projects/__sec_test__ 又建回来。
+
+        实测：只在安全测试自己的 finally 里删，跑完一键回归的 projects/
+        里就永远多一个 __sec_test__，用户在项目列表里能看到这个鬼东西。
+
+        所以这里等一会儿再扫，连续两轮都干净才算收工。
+    """
+    import shutil
+    import time
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent / "projects"
+    removed = 0
+    quiet = 0
+    for _ in range(rounds):
+        hit = False
+        if root.exists():
+            for d in root.glob("__*"):
+                if not d.is_dir():
+                    continue
+                try:
+                    shutil.rmtree(str(d))
+                    hit = True
+                    removed += 1
+                except Exception as exc:  # noqa: BLE001
+                    print("   [!] 删不掉 %s: %r" % (d.name, exc))
+        if hit:
+            quiet = 0
+        else:
+            quiet += 1
+            if quiet >= 2:
+                break
+        time.sleep(gap)
+    return removed
+
+
+_swept = _sweep_test_projects()
+_left = []
+try:
+    from pathlib import Path as _P
+    _root = _P(__file__).resolve().parent.parent / "projects"
+    _left = [d.name for d in _root.glob("__*") if d.is_dir()]
+except Exception:  # noqa: BLE001
+    pass
+
+if _left:
+    print("   ❌ 还有残留：%s" % "、".join(_left))
+else:
+    print("   ✅ 无残留（本轮清理 %d 个目录）" % _swept)
+
+print()
+print("=" * 74)
 print("汇总")
 print("=" * 74)
 ok_n = sum(1 for r in results if r[1])

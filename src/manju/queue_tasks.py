@@ -26,15 +26,42 @@ _tasks = {}
 _project_busy = {}   # project -> task_id
 
 
-def _task_path(project, task_id):
+def _task_path(project, task_id, base=None):
+    """任务落盘路径。
+
+    ⚠️ 这里改过一个 bug（2026-11-28）：
+        原来签名只有 (project, task_id)，路径每次调用时现算
+        `Path(config.PROJECTS_DIR) / project / ...`。
+
+        问题在于：submit() 只是把任务丢进线程池，真正干活和最后几次
+        update()/persist() 都发生在**线程里**，而且可能在
+        submit() 返回很久之后。这期间如果 config.PROJECTS_DIR 变了
+        （测试里 monkeypatch 拆除、运行时切目录），后写入的进度就会
+        落到另一个目录去。
+
+        实际表现：跑一次 pytest，真实 projects/ 下就多出
+        `测试项目/tasks/<id>.json`，内容是 status=failed ——
+        因为线程在 fixture 拆掉之后才写失败状态，此时 config 已指回真实目录。
+
+        修法：submit() 时把当时的基准目录解析成字符串存进任务记录，
+        之后所有落盘都用这个固定值，不再看 config。
+    """
+    if base:
+        return Path(base) / project / "tasks" / (f"{task_id}.json")
     return Path(config.PROJECTS_DIR) / project / "tasks" / (f"{task_id}.json")
+
+
+def _public(task):
+    """去掉 _base 这类内部字段，避免写进 json / 返回给前端。"""
+    return {k: v for k, v in task.items() if not k.startswith("_")}
 
 
 def _persist(task):
     try:
-        p = _task_path(task["project"], task["id"])
+        p = _task_path(task["project"], task["id"], task.get("_base"))
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+        p.write_text(json.dumps(_public(task), ensure_ascii=False, indent=2),
+                     encoding="utf-8")
     except Exception:  # noqa: BLE001
         pass
 
@@ -57,6 +84,8 @@ def submit(project, fn, *args, **kwargs):
             "result": "",
             "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "updated_at": "",
+            # 提交时刻的 projects 根目录，之后落盘只用它（见 _task_path 注释）
+            "_base": str(config.PROJECTS_DIR),
         }
         _tasks[task_id] = task
         _project_busy[project] = task_id
@@ -104,7 +133,7 @@ def get(task_id):
     with _lock:
         t = _tasks.get(task_id)
         if t:
-            return dict(t)
+            return _public(t)
     # 内存没有就去磁盘找
     root = Path(config.PROJECTS_DIR)
     if root.exists():
@@ -122,7 +151,7 @@ def list_tasks(project=None, limit=50):
         for t in _tasks.values():
             if project and t["project"] != project:
                 continue
-            out.append(dict(t))
+            out.append(_public(t))
     # 补上磁盘里的历史
     root = Path(config.PROJECTS_DIR)
     if root.exists():

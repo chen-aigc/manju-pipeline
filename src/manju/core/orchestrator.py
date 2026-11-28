@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from . import atomic, integrity, lock, state
+from . import video_prompt
 from .cost import Cost, CostLedger, fmt_yuan
 from .. import config, memory as mem_mod, shots as shots_mod
 from .. import tts as tts_mod
@@ -22,6 +23,36 @@ from ..plugins import base as pbase, registry
 
 
 STAGES = ("script", "image", "video", "audio", "bgm", "edit", "report")
+
+
+def _video_prompt_for(shot):
+    """给视频模型拼提示词。
+
+    为什么要单独一个函数而不是内联：
+        1. 要能一键退回旧行为（VIDEO_PROMPT=off），改坏了不用改代码；
+        2. 中文翻译函数 zh_to_en 在 ../image_gen.py，延迟 import 避免
+           模块级循环依赖（image_gen 也会 import core 里的东西）。
+
+    VIDEO_PROMPT=off 时退回改造前的行为（只传 image_prompt_en），
+    用于对比实验或出问题时应急。
+    """
+    if str(getattr(config, "VIDEO_PROMPT", "motion")).lower() in ("off", "0",
+                                                                  "false",
+                                                                  "legacy"):
+        return str((shot or {}).get("image_prompt_en") or "")
+
+    translate = None
+    try:
+        from ..image_gen import zh_to_en
+        translate = zh_to_en
+    except Exception:  # noqa: BLE001
+        translate = None
+
+    text = video_prompt.build_video_prompt(shot, translate=translate)
+    if not text:
+        # 这一镜既没动作也没环境动态 → 退回静态描述，总比空提示词强
+        return str((shot or {}).get("image_prompt_en") or "")
+    return text
 
 
 class JobResult:
@@ -1209,7 +1240,7 @@ class Orchestrator:
                 continue
 
             vp.config.update({"out_path": out, "shot_index": idx})
-            dur = float(shot.get("_duration") or 3.0)
+            dur, dur_why = video_prompt.clamp_duration(shot.get("_duration"))
             v_item = f"shot_{idx:03d}"
             pv = self._prog()
             if pv is not None:
@@ -1219,8 +1250,23 @@ class Orchestrator:
                        stage="video", item=v_item)
             t0 = time.time()
             try:
-                vr = vp.generate(img, shot.get("image_prompt_en") or "",
-                                 duration=min(5.0, max(2.0, dur)))
+                # 视频提示词：只驱动运动，不重复首帧图里已有的长相/构图。
+                # 改之前这里传的是 shot["image_prompt_en"]（一句静态画面描述），
+                # 把 action_en / env_motion / camera / emotion_en 全扔了，
+                # 结果成片是「静帧 + 轻微晃动」。详见 core/video_prompt.py 的注释。
+                v_prompt = _video_prompt_for(shot)
+                # 把实际用的提示词记进任务事件 —— 出问题时能直接看到
+                # 「这一镜到底给模型喂了什么」，不用再翻日志猜。
+                if pv is not None:
+                    pv.log(self.job_id, f"提示词：{v_prompt[:160]}",
+                           stage="video", item=v_item)
+                    # 说明：这里记的是「申请时长」。实际秒数还要过插件那道
+                    # 模型约束（Seedance 最短 4 秒），所以可能出现
+                    # 「申请 3.45 秒、实际 4 秒」。成本按插件的实际秒数算。
+                    pv.log(self.job_id, f"申请时长：{dur:g} 秒（{dur_why}）",
+                           stage="video", item=v_item)
+                vr = vp.generate(img, v_prompt,
+                                 duration=dur)
                 if vr.path and Path(vr.path).exists():
                     ok, why = integrity.validate_video(out)
                     if not ok:
