@@ -1,0 +1,59 @@
+# 换行符规范
+#
+# 为什么需要这个文件（2026-11-28 加）：
+#   仓库里换行符长期混用 —— 统计一下：py 有 152 个 CRLF / 456 个 LF，
+#   js 21 CRLF / 1 LF，md 10 CRLF / 18 LF，bat 3 CRLF / 4 LF。
+#
+#   混用带来两个实际后果：
+#     1. 假 diff：用 Python 的 write_text() 改一行注释，会把整个文件
+#        从 LF 改成 CRLF，git 显示 484 行改动，真实改动只有 2 行。
+#        （2026-11-28 踩过两次）
+#     2. 真的会坏：.bat 用 LF 结尾时 cmd.exe 读不对，会把 `echo` 读成 `ho`、
+#        `%ERRORLEVEL%` 读成 `RORLEVEL%`。实测踩过 ——
+#        放行防火墙.bat、web/启动.bat 都是 LF，双击会报错。
+#
+# 规则说明：
+#   text=auto      让 git 自己判断哪些是文本（按内容，不是按扩展名）
+#   eol=lf         仓库里统一存 LF；Windows 上检出也用 LF
+#                  （Windows 对 .py/.js/.md 用 LF 完全没问题）
+#   eol=crlf       .bat / .cmd / .ps1 必须 CRLF —— 这些是 Windows 脚本，
+#                  用 LF 会被 cmd.exe / powershell 读错
+#   binary         二进制文件禁止做任何行尾转换，否则文件会损坏
+#                  （.docx 本质是 zip，被转一次就打不开了）
+
+* text=auto eol=lf
+
+# ---- Windows 脚本：必须 CRLF ----
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+
+# ---- 二进制：禁止转换 ----
+*.docx  binary
+*.doc   binary
+*.xlsx  binary
+*.xls   binary
+*.pdf   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.mp4   binary
+*.mov   binary
+*.mp3   binary
+*.wav   binary
+*.zip   binary
+*.7z    binary
+*.onnx  binary
+*.safetensors binary
+*.db    binary
+*.pyc   binary
+
+# ---- 图片虽然有例外规则，也别让 git 尝试 diff ----
+*.png   -diff
+*.jpg   -diff
+*.jpeg  -diff
+*.pdf   -diff
+*.docx  -diff
