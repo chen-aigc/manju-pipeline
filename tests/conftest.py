@@ -63,6 +63,64 @@ def tmp_root(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_data_dirs(tmp_path, monkeypatch):
+    """每个测试都把数据目录指到临时目录（全局保险）。
+
+    为什么需要一道全局的（2026-11-28）：
+        各个测试文件自己写 fixture 的时候，只要漏掉一句
+        monkeypatch.setattr(server, "PROJECTS", ...) 或者漏掉 config.PROJECTS_DIR，
+        数据就会写进真实的 projects\\ 目录。实际后果：
+
+            projects\\__api_test__\\          ← test_api 的任务测试漏出来的
+            projects\\__detail_test__\\       ← test_manual_and_rest 漏出来的
+            projects\\__sec_test__\\          ← tools/ops/安全测试.py 打真实服务漏出来的
+
+        这些目录会一直堆着，用户在项目列表里看到一堆 __xxx__ 莫名其妙的东西。
+
+    这道 fixture 是 autouse 的，等于给所有测试兜底：
+    即使某个测试文件忘了自己隔离，也不会污染真实数据。
+    测试文件里的 fixture 可以继续写（它们更精确），这里只是最后一道锁。
+    """
+    from manju import config
+
+    # 注意：这里**不创建** projects/ 和 assets/ 目录，只把路径指过去。
+    # 原因：有些测试自己会 mkdir(parents=True) 而不带 exist_ok，
+    # 这里先创建就会让它们抛 FileExistsError（test_alerting_cli.py 就踩了）。
+    # 需要目录存在的地方会自己建，不需要的地方保持不存在也符合真实情况
+    # （server 里到处都有 PROJECTS.exists() 判断）。
+    projects = tmp_path / "projects"
+    assets = tmp_path / "assets"
+
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.setattr(config, "PROJECTS_DIR", projects)
+    monkeypatch.setattr(config, "ASSETS_DIR", assets)
+
+    # server.py 里的 PROJECTS 是模块级常量，import 时就绑定了真实路径，
+    # 必须单独 patch（这个坑注释在 test_api.py 顶部写过）。
+    try:
+        from manju.web import server as _srv
+        monkeypatch.setattr(_srv, "PROJECTS", projects)
+    except Exception:  # noqa: BLE001
+        pass
+
+    # 还有一层：server.py 第 39 行 `manager = JobManager(PROJECTS)`，
+    # JobManager 在 __init__ 里把 projects_dir 存成实例属性，
+    # 之后跑任务都用 self.projects_dir，跟 server.PROJECTS 已经没关系了。
+    # 只 patch server.PROJECTS 的话，任务线程照样往**真实**目录写 ——
+    # 实测症状：跑完 pytest，projects/ 下多出 __api_test__、__detail_test__。
+    try:
+        from manju.web import server as _srv
+        mgr = getattr(_srv, "manager", None)
+        if mgr is not None:
+            monkeypatch.setattr(mgr, "projects_dir", projects, raising=False)
+            monkeypatch.setattr(mgr, "_jobs_file", projects / "_jobs.json",
+                                raising=False)
+    except Exception:  # noqa: BLE001
+        pass
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _isolate_alerts(tmp_path, monkeypatch):
     """每个测试都把全局告警管理器换到临时文件。
 

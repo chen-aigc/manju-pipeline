@@ -109,14 +109,38 @@ class JimengVideo(VideoProvider):
             return 0.60
 
     def _duration(self, want=3.0):
+        """算这次生成多少秒。
+
+        ⚠️ 这里改过一个 bug（2026-11-28）：
+            旧代码是  d = cfg_d if cfg_d else int(round(float(want or 4)))
+            因为 JIMENG_DURATION 默认 4（永远非 0），cfg_d 永远为真，
+            所以调用方传进来的 want 永远被无视 ——
+            编排层就算想要 10 秒，最终也是 4 秒。
+            再叠加上编排层那句 min(5.0, ...) 的硬上限，
+            就出现了「引擎支持 15 秒、管线实际只能出 4 秒」的情况。
+
+        现在的规则：
+            · want > 0（调用方明确要求）→ 按 want 走，只受模型上限约束
+            · want 没传（None/0）→ 退回 JIMENG_DURATION 配置
+            · 最后统一夹在 [4, cap]：Seedance 最短就是 4 秒
+        """
         m = self._model().lower()
         cap = 15
         for kw, mx in MAX_SEC.items():
             if kw in m:
                 cap = mx
                 break
-        cfg_d = int(getattr(config, "JIMENG_DURATION", 4) or 4)
-        d = cfg_d if cfg_d else int(round(float(want or 4)))
+
+        try:
+            want_f = float(want or 0)
+        except (TypeError, ValueError):
+            want_f = 0.0
+
+        if want_f > 0:
+            d = int(round(want_f))
+        else:
+            cfg_d = int(getattr(config, "JIMENG_DURATION", 4) or 4)
+            d = cfg_d or 4
         return max(4, min(cap, d))
 
     def available(self):
@@ -187,7 +211,14 @@ class JimengVideo(VideoProvider):
         except ProviderError:
             pass
 
-        return True, f"Key 可用（model={self._model()} res={self._resolution()} 单价 {self._price():.2f} 元/秒 最短 {self._duration(99)} 秒）{note}"
+        # 注意：这里显示的是「最长」不是「最短」——
+        # 原来写的 `最短 {self._duration(99)} 秒` 是错的：
+        # _duration(99) 夹到 cap 之后得到的是模型的**上限**（15/30 秒），
+        # 说成"最短"会让人以为一次至少要花 30 秒的钱（¥45），吓退用户。
+        # 真正的下限是 4 秒（Seedance 起售秒数）。
+        return True, (f"Key 可用（model={self._model()} "
+                      f"res={self._resolution()} 单价 {self._price():.2f} 元/秒 "
+                      f"最短 4 秒 / 最长 {self._duration(99)} 秒）{note}")
 
     def list_models(self):
         """列出账号可用的 seedance 模型（给排查用）。"""

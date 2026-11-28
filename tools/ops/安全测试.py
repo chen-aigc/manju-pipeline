@@ -119,14 +119,85 @@ def cleanup_test_leftovers(token=None):
                 print("  [清理] 任务记录清理失败: %r" % exc)
 
     # ---- 3. 删测试项目目录 ----
-    try:
-        for d in (root / "projects").glob("__*"):
-            if d.is_dir():
+    #
+    # ⚠️ 这里踩过一个坑（2026-11-28）：
+    #   原来只 rmtree 一次就完事。但「取消任务」是异步的 ——
+    #   DELETE /api/jobs 返回 200 之后，任务线程可能还在跑并且**回写
+    #   state.json**，于是刚删掉的 projects/__sec_test__ 又被建了出来。
+    #   现象：跑完一键回归，项目列表里永远多一个 __sec_test__。
+    #
+    #   修法：删之前先等任务真正结束（状态不再是 running/queued），
+    #        删完再复查两轮，还在就再删一次。
+    def _wait_jobs_idle(timeout=8.0):
+        import time as _t
+        deadline = _t.time() + timeout
+        while _t.time() < deadline:
+            try:
+                st, body = http("GET", "/api/jobs?limit=200", token=token)
+                if st != 200:
+                    return
+                parsed = json.loads(body)
+                jobs = (parsed if isinstance(parsed, list)
+                        else (parsed.get("jobs") or []))
+                busy = [j for j in jobs
+                        if str(j.get("project") or "").startswith("__")
+                        and j.get("status") in ("queued", "running",
+                                                "pending")]
+                if not busy:
+                    return
+            except Exception:  # noqa: BLE001
+                return
+            _t.sleep(0.3)
+
+    _wait_jobs_idle()
+
+    def _rm_project_dirs(rounds=3, delay=0.5):
+        """删 projects/__* 测试目录，删不掉就等一会儿再删。
+
+        返回 True 表示这一轮至少删掉了一个。
+        """
+        import time as _t
+
+        did = False
+        for attempt in range(rounds):
+            left = []
+            for d in (root / "projects").glob("__*"):
+                if not d.is_dir():
+                    continue
                 try:
                     shutil.rmtree(str(d))
-                    removed_dir = True
+                    did = True
                 except Exception as exc:  # noqa: BLE001
+                    left.append((d, exc))
+            if not left:
+                break
+            if attempt < rounds - 1:
+                _t.sleep(delay)
+            else:
+                for d, exc in left:
                     print("  [清理] 目录清理失败 %s: %r" % (d.name, exc))
+        return did
+
+    try:
+        removed_dir = _rm_project_dirs()
+        # 再补一轮「持续清扫」：
+        #   取消任务是协作式的。DELETE 返回 200 之后，流水线线程可能还要
+        #   跑几百毫秒才真正退出，退出前会写一次 state.json ——
+        #   于是刚删掉的 projects/__sec_test__ 又被建回来。
+        #   实测：只删一次，跑完一键回归项目列表里就永远多一个 __sec_test__。
+        #   所以这里盯着看 4 秒，期间一出现就删，直到连续 1 秒不再出现为止。
+        import time as _t
+        deadline = _t.time() + 4.0
+        quiet = 0
+        while _t.time() < deadline:
+            if _rm_project_dirs(rounds=1, delay=0):
+                removed_dir = True
+                quiet = 0
+            else:
+                quiet += 1
+                if quiet >= 2:      # 连续两次（约 1 秒）都干净，收工
+                    break
+            _t.sleep(0.5)
     except Exception:  # noqa: BLE001
         pass
 
@@ -502,7 +573,6 @@ def test_injection(tok):
         st, body = submit_and_cancel(
             {"project": c, "chapter": 1}, tok)
         if st == 200:
-            pid = json.loads(body).get("id", "")
             # 检查是否真的创建了目录
             print("  ❌ 命令注入 %-24r → 200 任务已创建" % c[:24])
             record("critical", "命令注入", "项目名 %r 被接受" % c)
