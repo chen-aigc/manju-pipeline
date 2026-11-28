@@ -121,6 +121,8 @@ export async function render(view) {
     style: { current: '', presets: {} },
     health: null,
     styleText: '',
+    // 密钥状态（只有「填了没」，值永远不会下发到前端）
+    keys: [],
   };
 
   const engineBox = el('div', { class: 'panel' });
@@ -138,6 +140,7 @@ export async function render(view) {
       Settings.get(), Style.get(), Plugins.list(), Health.status(),
     ]);
     state.values = (val(st) && val(st).values) || {};
+    state.keys = (val(st) && val(st).keys) || [];
     state.style = val(sy) || { current: '', presets: {} };
     state.kinds = (val(pl) && val(pl).kinds) || {};
     state.health = val(hl);
@@ -433,6 +436,61 @@ export async function render(view) {
 
   /* ---------------- 环境状态 ---------------- */
 
+  /**
+   * API 密钥状态（只读）。
+   *
+   * 为什么只能看不能改：
+   *   密钥故意不在网页里可写 —— 一旦开了写接口，同机其他程序、
+   *   跨站请求（CSRF）、页面 XSS 都能改掉你的 Key。这个应用鉴权默认
+   *   是关着的，等于没有边界。所以密钥只在 .env 里，改完重启生效。
+   *
+   * 这里只显示「已配置 / 未配置」，连长度都不给 —— 长度能缩小爆破范围。
+   */
+  function renderKeys() {
+    const list = state.keys || [];
+    if (!list.length) return null;
+
+    const missing = list.filter((k) => k.required && !k.set);
+    const okCount = list.filter((k) => k.set).length;
+
+    const rows = list.map((k) => el('div', {
+      style: { display: 'flex', gap: '10px', alignItems: 'baseline',
+               padding: '6px 10px', marginBottom: '5px',
+               borderRadius: '5px', background: 'var(--panel2)',
+               borderLeft: '3px solid ' + (k.set ? 'var(--accent)'
+                 : (k.required ? 'var(--err)' : 'var(--dim)')) },
+    }, [
+      el('span', { style: { fontSize: '13px', fontWeight: '600',
+                            minWidth: '150px' } }, k.name),
+      el('span', {
+        style: { fontSize: '12px', minWidth: '90px',
+                 color: k.set ? 'var(--accent)'
+                   : (k.required ? 'var(--err)' : 'var(--dim)') },
+      }, k.set ? '✅ 已配置' : (k.required ? '❌ 未配置' : '⚪ 未配置（可选）')),
+      el('span', { class: 'muted', style: { fontSize: '12px' } }, k.label),
+    ]));
+
+    return el('div', { style: { marginTop: '16px' } }, [
+      el('h3', { style: { fontSize: '14px', margin: '0 0 8px 0' } },
+        'API 密钥（' + okCount + '/' + list.length + ' 已配置）'),
+      el('p', { class: 'muted', style: { fontSize: '12px',
+                                         marginTop: '0' } },
+        '密钥不在网页里改，这是安全设计：写接口一旦暴露，'
+        + '同机程序 / 跨站请求 / 页面脚本都能改掉你的 Key。'
+        + '改密钥请编辑项目根目录的 .env，然后重启服务。'),
+      ...rows,
+      missing.length
+        ? el('p', { style: { fontSize: '12px', color: 'var(--err)',
+                             marginTop: '8px' } },
+          '还缺必填项：' + missing.map((k) => k.name).join('、')
+          + ' —— 不填的话出不了真实画面。')
+        : el('p', { style: { fontSize: '12px', color: 'var(--accent)',
+                             marginTop: '8px' } },
+          '必填项都填了。想确认 key 有没有效，'
+          + '在项目目录双击「检查配置.bat」（不花钱）。'),
+    ]);
+  }
+
   function renderEnv() {
     const h = state.health || {};
     const disk = h.disk || {};
@@ -450,6 +508,7 @@ export async function render(view) {
 
     mount(envBox, [
       el('h2', {}, '环境状态'),
+      renderKeys(),
       el('div', {
         style: { display: 'grid',
                  gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))',
