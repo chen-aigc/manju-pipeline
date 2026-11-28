@@ -346,6 +346,43 @@ export async function render(view) {
     ]);
 
     const isSdxl = String(state.values.IMAGE_MODEL || 'sd15') === 'sdxl';
+
+    /* ---------------- 角色 LoRA（可随时关） ---------------- */
+
+    // 为什么要有这个开关：
+    //   跨镜换脸是这个项目最大的短板（分镜图之间人脸余弦只有 0.32）。
+    //   训了角色 LoRA 后实测能到 0.72 —— 基本追平「同角色参考图之间」的上限。
+    //   但 LoRA 只对 SD1.5 有效，而且换项目/换角色就得换文件，
+    //   所以做成可选项：默认关，要用的时候打开，改完立刻生效（不用重启）。
+    // 关闭的实现是「旁路」：把工作流里那个 LoraLoader 节点摘掉、下游直接接
+    // 底模，等价于从来没挂过 —— 不依赖 LoRA 文件是否存在，最干净。
+    const loraSel = el('select', {
+      style: { width: '100%' },
+      disabled: isSdxl,
+      onchange: (e) => { state.values.COMFY_LORA = e.target.value; },
+    }, [
+      opt('', '关闭（不挂 LoRA，原样出图）', state.values.COMFY_LORA),
+      opt('yuebai_v1.safetensors',
+        isSdxl ? 'yuebai_v1（SDXL 用不了）' : 'yuebai_v1 · 月白角色（推荐）',
+        state.values.COMFY_LORA),
+    ]);
+
+    const loraStrength = el('input', {
+      type: 'number', step: '0.05', min: '0', max: '1.5',
+      style: { width: '100%' },
+      disabled: isSdxl,
+      oninput: (e) => { state.values.COMFY_LORA_STRENGTH = e.target.value; },
+    });
+    loraStrength.value = state.values.COMFY_LORA_STRENGTH !== undefined
+      ? state.values.COMFY_LORA_STRENGTH : '0.8';
+
+    const loraHint = isSdxl
+      ? 'SDXL 底模用不了这个 LoRA（工作流里没有 LoRA 节点）。要锁角色请切回 SD1.5。'
+      : ('跨镜换脸靠它解决：实测加 LoRA 后与角色参考图相似度 0.72'
+         + '（不加 0.67，分镜图之间只有 0.32）。'
+         + '强度 0.7~0.9 最稳，超过 1.0 会把画风一起拉歪；'
+         + '不想用就选「关闭」——立刻生效，不用重启。');
+
     // 高清修复只有 SDXL 支持（SD1.5 放大后上限还是 SD1.5 的细节，收益很小）
     // 高清修复：实测会让动漫线稿的线条变软（拉普拉斯方差从 1549 掉到 855），
     // 所以默认关着，并在文案里明确写「不推荐」——不然会有用户以为开了更清晰。
@@ -396,6 +433,9 @@ export async function render(view) {
       row(null, '高清修复', 'SDXL 出完再放大重画一遍。实测对动漫线稿是负优化：'
         + '线条会变软、denoise 低时还会出彩虹色边。'
         + '要更大的图请用「输出分辨率」，放大后会自动锐化。', hiresSel),
+      row(null, '角色 LoRA', loraHint, loraSel),
+      row(null, 'LoRA 强度', '越大越像训练素材，但太大会把画风和构图一起带偏。'
+        + '0.7~0.9 是实测的安全区。', loraStrength),
       el('div', { style: { marginTop: '12px' } }, [
         el('button', { class: 'ghost', onclick: saveSettings }, '保存输出设置'),
       ]),

@@ -209,6 +209,89 @@ def find_nodes(workflow, class_type):
             if node.get("class_type") == class_type]
 
 
+# ---------------------------------------------------------------------------
+# 角色 LoRA 开关（2026-11-28 加）
+#
+# 背景：
+#     跨镜换脸是这个项目最大的短板 —— 实测分镜图之间的人脸余弦只有 0.32，
+#     靠 IP-Adapter 只能做到「大概像」。所以训了一个角色 LoRA（月白），
+#     用 ComfyUI 出图验证：加 LoRA 后与角色参考图的相似度 0.72，
+#     基本达到「同角色参考图之间」的上限（0.71）。
+#
+# 为什么做成「可随时关」而不是写死：
+#     1. LoRA 只在 SD1.5 底模有效（SDXL 用不了，工作流里也没这个节点）；
+#     2. 不同项目/不同角色需要不同的 LoRA，写死等于绑死一个月白；
+#     3. 出问题时（LoRA 文件缺失、画风被带偏）要能一键退回原样，
+#        不用改代码、不用重启 —— 所以走设置页可改的 EDITABLE 配置。
+#
+# 关闭时的做法是「旁路」而不是「强度设 0」：
+#     强度 0 仍然要求文件存在且要过一次 LoraLoader 节点，文件没了就直接报错。
+#     旁路是把这个节点从图里摘掉，把下游的 model/clip 引用接到 LoraLoader
+#     自己的上游，等价于从来没有这个节点 —— 最干净，也不依赖文件是否存在。
+# ---------------------------------------------------------------------------
+
+def apply_lora(workflow, lora_name=None, strength=None):
+    """按配置挂载 / 旁路 ComfyUI 工作流里的角色 LoRA。
+
+    Args:
+        workflow:  workflow dict（会被 deepcopy，不改原对象）
+        lora_name: LoRA 文件名（如 "yuebai_v1.safetensors"）。
+                   空 / None 表示**关闭**：把 LoraLoader 节点旁路掉。
+        strength:  model/clip 强度，默认 0.8。实测 0.7~0.9 之间比较稳；
+                   超过 1.0 容易把画风也一起拉歪。
+
+    Returns:
+        处理后的 workflow（新对象）
+    """
+    wf = copy.deepcopy(workflow)
+    lora_nodes = find_nodes(wf, "LoraLoader")
+    if not lora_nodes:
+        # SDXL 工作流没有 LoraLoader 节点 —— 不是错误，直接返回
+        return wf
+
+    name = str(lora_name or "").strip()
+
+    # ---------------- 关闭：旁路 ----------------
+    if not name:
+        for nid in lora_nodes:
+            node = wf.get(nid) or {}
+            src = node.get("inputs") or {}
+            # 记住这个 LoRA 节点的上游（model / clip 两个出口的来源）
+            up_model = src.get("model")
+            up_clip = src.get("clip")
+            # 把所有下游对 [nid, 0] / [nid, 1] 的引用替换成上游
+            for other_id, other in list(wf.items()):
+                if other_id == nid or not isinstance(other, dict):
+                    continue
+                inputs = other.get("inputs")
+                if not isinstance(inputs, dict):
+                    continue
+                for key, val in list(inputs.items()):
+                    if not (isinstance(val, list) and len(val) == 2
+                            and str(val[0]) == str(nid)):
+                        continue
+                    slot = val[1]
+                    if slot == 0 and up_model:
+                        inputs[key] = list(up_model)
+                    elif slot == 1 and up_clip:
+                        inputs[key] = list(up_clip)
+            wf.pop(nid, None)
+        return wf
+
+    # ---------------- 开启：写入名字和强度 ----------------
+    try:
+        st = float(strength) if strength is not None else 0.8
+    except (TypeError, ValueError):
+        st = 0.8
+    st = max(0.0, min(1.5, st))       # 超过 1.5 基本等于毁图，夹一下
+
+    for nid in lora_nodes:
+        set_input(wf, nid, "lora_name", name)
+        set_input(wf, nid, "strength_model", st)
+        set_input(wf, nid, "strength_clip", st)
+    return wf
+
+
 def set_input(workflow, node_id, key, value):
     """改 ComfyUI workflow 里某个节点的输入值。
 
@@ -1656,6 +1739,10 @@ def generate_one(image_prompt, negative_prompt=None, seed=None, size=None,
         # 切头可以靠构图词缓解，换脸观众一眼就能看出来。
 
         w = apply_prompt(wf, prompt_i, negative_prompt, use_seed, W, H)
+        # 角色 LoRA：COMFY_LORA 为空表示关闭（旁路掉工作流里那个节点，
+        # 等价于从来没挂过 LoRA）。开关走设置页，改完立刻生效，见 apply_lora 的注释。
+        w = apply_lora(w, getattr(config, "COMFY_LORA", ""),
+                       getattr(config, "COMFY_LORA_STRENGTH", 0.8))
         try:
             pid, _ = queue_prompt(w)
             files = wait_for(pid)

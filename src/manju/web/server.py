@@ -3927,6 +3927,12 @@ EDITABLE = (
     #   SDXL_HIRES → SDXL 出图后再 latent 放大 + 低 denoise 重采样，
     #                多花约 50 秒换更实的细节（1080p 成片才看得出来）
     "IMAGE_MODEL", "SDXL_HIRES",
+    # 角色 LoRA 开关（2026-11-28 加）
+    #   空字符串 = 关闭（工作流里的 LoraLoader 节点会被旁路掉，等价于没挂）
+    #   填文件名 = 开启，如 yuebai_v1.safetensors
+    # 放进 EDITABLE 的目的是「随时可以关」：设置页改完立刻生效，不用改 .env、不用重启。
+    # 默认关是刻意的 —— LoRA 只对 SD1.5 有效，且别人拿到的包里可能没有这个文件。
+    "COMFY_LORA", "COMFY_LORA_STRENGTH",
     # 配音
     "VOLC_TTS_VOICE", "TTS_VOICE_WANBAI", "TTS_VOICE_LINYUE",
 )
