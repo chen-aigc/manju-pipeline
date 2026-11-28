@@ -217,3 +217,42 @@ class TestEnvAclScript:
                                                   errors="replace")
         assert "%USERNAME%:(F)" in text
         assert "Administrators:(F)" in text
+
+
+class TestAlertIsolation:
+    """回归测试本身不能再往真实告警面板写东西。
+
+    2026-11-28 发现：alerting.py 末尾 `alerts = make_alerts()` 是**模块级单例**，
+    存储路径在 import 那一刻就定死成 <projects>/_alerts.json。
+    之后的测试即使 patch 了 config.PROJECTS_DIR 也没用 —— 单例还指着真实文件。
+
+    于是每跑一次测试就往真实面板写几条测试告警，累积到 500 条：
+    用户打开网页看到「【测试】这是一条测试告警」「磁盘剩余 9.9 GB」刷屏。
+
+    修法：conftest.py 加了 autouse 的 _isolate_alerts，把全局单例换成临时文件。
+    下面两条守住这个修复，避免以后有人删掉那个 fixture 又悄悄污染数据。
+    """
+
+    def test_global_alert_manager_points_to_temp(self):
+        from manju import config
+        from manju.core import alerting
+
+        real = (config.PROJECTS_DIR / "_alerts.json").resolve()
+        cur = alerting.alerts.store_path
+        assert cur is not None, "全局告警管理器没有存储路径"
+        assert cur.resolve() != real, (
+            "全局告警管理器指向了真实的 projects/_alerts.json —— "
+            "conftest.py 里的 _isolate_alerts fixture 失效了，测试会污染用户数据"
+        )
+
+    def test_emit_does_not_touch_real_file(self):
+        """发一条告警，真实文件不能被碰。"""
+        from manju import config
+        from manju.core import alerting
+
+        real = config.PROJECTS_DIR / "_alerts.json"
+        before = real.stat().st_mtime_ns if real.exists() else None
+        alerting.alerts.emit("test", "isolation_check", "warn",
+                             "这个告警只该写进临时文件")
+        after = real.stat().st_mtime_ns if real.exists() else None
+        assert before == after, "测试产生的告警写进了真实 projects/_alerts.json"
