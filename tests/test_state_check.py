@@ -13,17 +13,34 @@
 import json
 import os
 import time
+import datetime as _dt
 
 import pytest
 
 from manju.core.state_check import check_chapter
 
 
-def _write_state(d, items, updated_at="2026-11-27T10:00:00"):
+def _now_iso(offset_days=0.0):
+    """当前时间（可偏移若干天）。测试里不要写死日期。"""
+    t = _dt.datetime.now() + _dt.timedelta(days=offset_days)
+    return t.isoformat(timespec="seconds")
+
+
+def _write_state(d, items, updated_at=None):
+    """写 state.json。updated_at 不传就用当前时间。
+
+    ⚠️ 为什么必须有默认值：
+        第一版这里写死 updated_at="2026-11-27T10:00:00"，
+        而测试造的文件 mtime 是「现在」——
+        当晚跑（11-28 00:49）只差 0.6 天，没超 1 天阈值，测试通过；
+        第二天上午跑（11-28 11:34）差 1.1 天，触发 STALE_STATE 报警，
+        测试就挂了。是个标准的时间相关 flaky test。
+        现在全部改成相对当前时间，什么时候跑都稳定。
+    """
     (d / "state.json").write_text(json.dumps({
         "chapter": 1,
         "stage": "done",
-        "updated_at": updated_at,
+        "updated_at": updated_at if updated_at is not None else _now_iso(),
         "items": items,
     }, ensure_ascii=False), encoding="utf-8")
 
@@ -145,12 +162,15 @@ class TestUnrecordedFiles:
 
 class TestStaleState:
     def test_stale_updated_at_warns(self, chapter):
-        """state 记录时间明显早于磁盘最新文件 → 进度疑似落后。"""
-        _write_state(chapter, {}, updated_at="2026-11-20T10:00:00")
+        """state 记录时间明显早于磁盘最新文件 → 进度疑似落后。
+
+        state 时间用「现在 - 3 天」，文件时间用「现在」。
+        不用写死日期 —— 否则过几天再跑就变成 flaky。
+        """
+        _write_state(chapter, {}, updated_at=_now_iso(offset_days=-3))
         f = _touch(chapter / "images" / "shot_01.png")
-        # 把文件时间设成 3 天后
-        future = time.time() + 3 * 86400
-        os.utime(f, (future, future))
+        now = time.time()
+        os.utime(f, (now, now))
 
         r = check_chapter(chapter)
         issue = [i for i in r["issues"] if i["code"] == "STALE_STATE"]
@@ -159,9 +179,9 @@ class TestStaleState:
         assert r["summary"]["lag_days"] > 1
 
     def test_fresh_state_no_warn(self, chapter):
+        """state 时间也是「现在」，和文件时间接近 → 不该报。"""
         f = _touch(chapter / "images" / "shot_01.png")
-        _write_state(chapter, {}, updated_at="2026-11-27T10:00:00")
-        # 文件时间 = 现在，state 时间也是现在前后，不该报
+        _write_state(chapter, {})          # updated_at = 现在
         now = time.time()
         os.utime(f, (now, now))
         r = check_chapter(chapter)
