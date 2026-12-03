@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把「Python 环境被误删 → 用官方 Python 重建」写进安装文档。
+r"""把「Python 环境被误删 → 用官方 Python 重建」写进安装文档。
 
 为什么写：
     2026-12-04 火绒把 DSH 运行时的 python.exe 判成 Backdoor/Lotok.AAA 删掉，
