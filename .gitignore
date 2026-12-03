@@ -402,3 +402,6 @@ _serve.log
 _serve.err
 _comfyui*.log
 _comfyui*.log.err
+# 环境损坏时的备份目录（.venv_broken_20261204 这种），不要提交
+.venv_broken_*/
+venv_broken_*/
