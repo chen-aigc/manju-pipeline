@@ -409,3 +409,11 @@ venv_broken_*/
 tools/archive/misc/生成简历.py
 tools/archive/misc/优化简历排版.py
 tools/archive/misc/压到2页.py
+# 本地运行产物（2026-12-05 清理时补）
+.mypy_cache/
+.coverage
+coverage.json
+*.log
+*.err
+_pt.xml
+_comfyui_*.log
