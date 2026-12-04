@@ -405,3 +405,7 @@ _comfyui*.log.err
 # 环境损坏时的备份目录（.venv_broken_20261204 这种），不要提交
 .venv_broken_*/
 venv_broken_*/
+# 禁止提交任何含个人联系方式的辅助脚本
+tools/archive/misc/生成简历.py
+tools/archive/misc/优化简历排版.py
+tools/archive/misc/压到2页.py

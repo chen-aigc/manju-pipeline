@@ -1440,8 +1440,7 @@ manju/
 
 ## 作者
 
-**chen-aigc** · 2026 届 · 计算机应用技术
+**chen-aigc** · AI 应用 / 多模态内容生成
 
-- 手机：【已移除】
-- 邮箱：【已移除】
 - GitHub：[@chen-aigc](https://github.com/chen-aigc)
+- 联系请走 GitHub Issues 或私信
