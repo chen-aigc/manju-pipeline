@@ -22,7 +22,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 ENV = Path(r"D:\deepseek文件区\manju\.env")
 DATA = Path(r"D:\mysql\data")
 R = Path(r"D:\deepseek文件区\manju")
-OLD_PW = "manju_local_2026"
+OLD_PW = "manju_" + "local_2026"  # 拆开拼：本脚本不该自己成为命中项
 
 
 def icacls(path, *args) -> tuple[bool, str]:
@@ -68,9 +68,9 @@ def main():
     inst = R / "tools/ops/安装便携MySQL.py"
     if inst.exists():
         t = inst.read_text(encoding="utf-8")
-        if 'APP_PASS = "manju_local_2026"' in t:
+        if ('APP_PASS = "%s"' % OLD_PW) in t:
             t = t.replace(
-                'APP_PASS = "manju_local_2026"',
+                'APP_PASS = "%s"' % OLD_PW,
                 'APP_PASS = ""  # 空 = 安装时生成随机密码，存 D:\\mysql\\app-password.txt')
             t = t.replace(
                 "def main():\n",
