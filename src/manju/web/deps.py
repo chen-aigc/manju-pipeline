@@ -34,3 +34,23 @@ def client_token(request: Request) -> str:
 
 # 兼容旧名字：server.py 里原来叫 _client_token
 _client_token = client_token
+
+def current_user(request) -> str:
+    """取当前登录用户名。
+
+    不要用 payload.get("user")：那是客户端自己填的，可以随便写别人的名字，
+    危险操作的审计记录就形同虚设。request.state.user 是鉴权中间件写进去的，
+    客户端改不了。
+    """
+    try:
+        u = getattr(request.state, "user", None)
+        if isinstance(u, dict):
+            return str(u.get("name") or "")
+        if isinstance(u, str):
+            return u
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+# 兼容旧名字
+_current_user = current_user
