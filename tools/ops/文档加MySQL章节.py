@@ -39,7 +39,7 @@ MySQL 8.0.45 便携版（ZIP 解压，不装服务、不写注册表）
   数据    D:\\mysql\\data\\
   监听    127.0.0.1:3306（只本机，不暴露局域网）
   库名    manju（表 calls / daily，字段与 SQLite 版一一对应）
-  账号    manju / manju_local_2026（只有 SELECT/INSERT/UPDATE，故意不给 DELETE）
+  账号    manju / <见 D:\mysql\app-password.txt>（只有 SELECT/INSERT/UPDATE，故意不给 DELETE）
   root    空密码（仅本机开发用，要自己改）
   自启    启动文件夹快捷方式 → tools/launch/启动MySQL.bat
 ```
@@ -58,7 +58,7 @@ USAGE_MYSQL=1
 USAGE_MYSQL_HOST=127.0.0.1
 USAGE_MYSQL_PORT=3306
 USAGE_MYSQL_USER=manju
-USAGE_MYSQL_PASSWORD=manju_local_2026
+USAGE_MYSQL_PASSWORD=<见 D:\mysql\app-password.txt>
 USAGE_MYSQL_DB=manju
 
 # 作为中心机器，必须配一个上报密钥，否则 /api/usage/report 会 403

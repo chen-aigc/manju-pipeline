@@ -34,7 +34,7 @@ MYINI = BASE / "my.ini"
 PORT = 3306
 DB = "manju"
 APP_USER = "manju"
-APP_PASS = "manju_local_2026"
+APP_PASS = "<见 D:\mysql\app-password.txt>"
 
 SCHEMA = """
 CREATE DATABASE IF NOT EXISTS `manju`
