@@ -21,14 +21,14 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 
-from ..paths import PROJECTS, STATIC_DIR
+from ..paths import projects_dir, STATIC_DIR
 from ..paths import safe_rel as _safe_rel
 
 router = APIRouter()
 
 # ---------------------------------------------------------------- 缩略图缓存
 # 放在项目目录旁边而不是项目里面：里面是几十万张小图，不该混进用户数据。
-THUMB_CACHE = PROJECTS.parent / ".cache" / "thumbs"
+THUMB_CACHE = projects_dir().parent / ".cache" / "thumbs"
 THUMB_WIDTH = 320
 THUMB_QUALITY = 78
 
@@ -82,9 +82,9 @@ def index():
 @router.get("/thumb/{path:path}")
 def media_thumb(path: str):
     """缩略图。界面列表用这个，别直接拉 2MB 原图。"""
-    src = (PROJECTS / path).resolve()
+    src = (projects_dir() / path).resolve()
     try:
-        src.relative_to(PROJECTS.resolve())
+        src.relative_to(projects_dir().resolve())
     except ValueError:
         raise HTTPException(403, "越界路径")
     if not src.is_file():

@@ -22,7 +22,7 @@ import time
 from fastapi import APIRouter
 
 from ... import config
-from ..paths import PROJECTS
+from ..paths import projects_dir
 from ..state import manager
 
 router = APIRouter()
@@ -57,7 +57,7 @@ def health(fresh: int = 0):
         return _HEALTH_CACHE["data"]
 
     from ...plugins import registry
-    out = {"ok": True, "projects_dir": str(PROJECTS)}
+    out = {"ok": True, "projects_dir": str(projects_dir())}
     try:
         out["providers"] = registry.registry_snapshot()
     except Exception as exc:  # noqa: BLE001
@@ -72,14 +72,14 @@ def health(fresh: int = 0):
     disk = {}
     try:
         import shutil as _sh
-        total, used, free = _sh.disk_usage(PROJECTS)
+        total, used, free = _sh.disk_usage(projects_dir())
         disk = {"total_gb": round(total / 1024 ** 3, 1),
                 "free_gb": round(free / 1024 ** 3, 1)}
         prev = (_HEALTH_CACHE.get("disk") or {})
         if prev and now - prev.get("ts", 0) < 120:
             disk["projects_mb"] = prev["mb"]
         else:
-            size = sum(f.stat().st_size for f in PROJECTS.rglob("*")
+            size = sum(f.stat().st_size for f in projects_dir().rglob("*")
                        if f.is_file())
             disk["projects_mb"] = round(size / 1024 / 1024, 1)
             _HEALTH_CACHE["disk"] = {"ts": now, "mb": disk["projects_mb"]}

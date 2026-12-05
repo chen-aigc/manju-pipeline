@@ -19,3 +19,36 @@ from .paths import PROJECTS
 
 # 全局唯一的任务管理器（提交 / 查询 / 取消都走它）
 manager = JobManager(PROJECTS)
+
+# ---------------------------------------------------------------- 回滚辅助
+def cancel_all_running(wait_seconds=30):
+    """取消所有运行中的任务，等它们停下来。
+
+    Returns:
+        (ok, msg, cancelled_ids)
+    """
+    from ..core.runtime import runtime
+
+    ids = runtime.running_jobs()
+    if not ids:
+        return True, "没有运行中的任务", []
+
+    cancelled = []
+    for jid in ids:
+        try:
+            ok, msg = manager.cancel(jid)
+            if ok:
+                cancelled.append(jid)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[回滚] 取消 {jid} 失败：{exc!r}")
+
+    # 等它们真的停下来
+    deadline = time.time() + wait_seconds
+    while time.time() < deadline:
+        if not runtime.is_busy():
+            return True, f"已取消 {len(cancelled)} 个任务", cancelled
+        time.sleep(0.5)
+
+    # 超时了
+    still = runtime.running_jobs()
+    return False, f"取消超时，仍有 {len(still)} 个任务在跑", cancelled

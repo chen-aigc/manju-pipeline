@@ -10,11 +10,12 @@
     账本已经有两套测试盯着（test_usage_db 15 个 / test_cost 11 个），
     这里的搬运只改 HTTP 层归属，不动记账逻辑。
 """
+import time
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from ... import config
-from ..paths import PROJECTS
+from ..paths import projects_dir
 from ..state import manager
 
 def _daily_from_usage(days: int = 7) -> dict:
@@ -175,7 +176,7 @@ def export_usage_xlsx(limit: int = 5000):
             "detail": r.get("error", "") or "",
         })
 
-    out = PROJECTS / "_usage_export.xlsx"
+    out = projects_dir() / "_usage_export.xlsx"
     try:
         log.emit(out)
     except Exception as exc:  # noqa: BLE001
