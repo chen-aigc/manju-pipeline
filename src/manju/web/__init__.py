@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """web：FastAPI 后端。"""
 from . import jobs, server  # noqa: F401
 

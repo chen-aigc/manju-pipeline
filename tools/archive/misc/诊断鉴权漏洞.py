@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """诊断：为什么 viewer 能关闭鉴权。"""
 import json
 import sys

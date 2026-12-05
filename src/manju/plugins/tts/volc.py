@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """tts 插件：火山引擎（需要 appid + token）。
 
 edge-tts 免费就够用；火山的音色更自然，按字符计费。

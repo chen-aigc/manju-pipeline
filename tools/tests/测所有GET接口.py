@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """扫描所有 GET API，逐个测试，找出会 500 的端点。"""
 import json
 import sys
