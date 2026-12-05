@@ -174,3 +174,39 @@ class TestRepoHygiene:
         env = [f for f in tracked if f == ".env" or f.startswith(".env.")
                and not f.endswith(".example")]
         assert not env, "仓库里有 .env 被跟踪：%s" % env
+
+
+class TestDevGuideNumbers:
+    """docs/开发规范.md 里的数字也得对得上代码（新增规范时立的规矩）。"""
+
+    def _guide(self) -> str:
+        return _read(ROOT / "docs" / "开发规范.md")
+
+    def test_router_module_count(self):
+        """规范里说 routers 有 N 个模块 —— 与磁盘上实际数量一致。"""
+        t = self._guide()
+        m = re.search(r"现有\s*(\d+)\s*个", t)
+        assert m, "开发规范里没找到「现有 N 个 routers 模块」的说法"
+        claimed = int(m.group(1))
+        actual = len([p for p in (ROOT / "src/manju/web/routers").glob("*.py")
+                      if p.name != "__init__.py"])
+        assert claimed == actual, (
+            "开发规范说 %d 个 routers 模块，实际 %d 个" % (claimed, actual))
+
+    def test_operation_count(self):
+        """规范里写的操作数要与 openapi 一致。"""
+        t = self._guide()
+        m = re.search(r"(\d+)\s*个(?:操作|接口)", t)
+        if not m:
+            return  # 没写就不校验
+        claimed = int(m.group(1))
+        _paths, ops = _openapi_counts()
+        assert claimed == ops, (
+            "开发规范说 %d 个操作，openapi 实际 %d 个" % (claimed, ops))
+
+    def test_mentioned_tools_exist(self):
+        """规范里点名引用的脚本必须真实存在（别写了工具名却没有文件）。"""
+        t = self._guide()
+        mentioned = set(re.findall(r"tools/(?:ops/)?[\w\u4e00-\u9fa5]+\.py", t))
+        missing = [x for x in mentioned if not (ROOT / x).exists()]
+        assert not missing, "开发规范提到的脚本不存在：%s" % missing
