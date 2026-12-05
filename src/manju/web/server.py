@@ -37,6 +37,8 @@ from .deps import client_token as _client_token  # noqa: E402
 from .paths import proj_dir as _proj_dir  # noqa: E402
 from .paths import chapter_dir as _chapter_dir  # noqa: E402
 from .state import cancel_all_running as _cancel_all_running  # noqa: E402
+from .helpers import chapter_video as _chapter_video  # noqa: E402
+from .helpers import read_json as _read_json  # noqa: E402
 from .state import manager
 
 app = FastAPI(title="漫剧工厂", docs_url="/api/docs")
@@ -453,55 +455,6 @@ async def auth_middleware(request: Request, call_next):
 # ---------------------------------------------------------------- 用户管理（仅 admin）
 
 
-# 成片可能被导出成各种名字。按优先级从「标准名」到「语义化名」依次找。
-#
-# 为什么需要这个：
-#   剪辑交付时会改名（断剑月白_第一章_雪夜.mp4），而这里一直只认
-#   chapter_001.mp4，于是界面上明明有 118 MB 的成片却显示「未成片」。
-#   与其要求用户改名，不如让读取端认几种常见写法。
-#
-# 顺序为什么这么排：
-#   完整版（带配音）要排在无声版前面。实测同一集同时存在
-#   「_无声版.mp4」和「_第一章_雪夜.mp4」，前者 122 MB 后者 119 MB，
-#   按大小挑会挑到无声版——用户点开发现没声音。
-_CHAPTER_VIDEO_CANDIDATES = (
-    "chapter_{num:03d}.mp4",          # 标准名（剪辑脚本产出，最可信）
-    "{name}_第一章_雪夜.mp4",          # 语义化命名（完整版）
-    "{name}_完整版.mp4",
-    "{name}_无声版.mp4",
-    "_video_only.mp4",
-    "_video_noaudio.mp4",
-)
-
-
-def _chapter_video(d, name, num):
-    """在一集的目录里找成片，返回 Path 或 None。"""
-    d = Path(d)
-    for pat in _CHAPTER_VIDEO_CANDIDATES:
-        try:
-            p = d / pat.format(num=int(num), name=str(name))
-        except Exception:  # noqa: BLE001
-            continue
-        if p.is_file() and p.stat().st_size > 1024:
-            return p
-
-    # 兜底：根目录下最大的那个 mp4（排除 _video_* 中间产物之外都算）
-    try:
-        cands = [p for p in d.glob("*.mp4")
-                 if p.is_file() and p.stat().st_size > 1024]
-        if cands:
-            cands.sort(key=lambda p: p.stat().st_size, reverse=True)
-            return cands[0]
-    except Exception:  # noqa: BLE001
-        pass
-    return None
-
-
-def _read_json(path, default=None):
-    try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        return default
 
 
 @app.post("/api/health/fix")
@@ -947,131 +900,6 @@ def chapter_detail(name, chapter):
 
 
 # ---------------------------------------------------------------- 任务
-@app.post("/api/jobs")
-def create_job(payload: dict = Body(...)):
-    raw_project = payload.get("project")
-    if raw_project is not None and not isinstance(raw_project, str):
-        raise HTTPException(400, "项目名必须是文本")
-    project = (raw_project or "").strip()
-    if not project:
-        raise HTTPException(400, "缺少项目名")
-    # 统一名称校验（拒绝路径穿越 + shell 元字符 + 保留名）
-    from ..core.validate import validate_name
-    ok, why = validate_name(project, "项目名")
-    if not ok:
-        raise HTTPException(400, why)
-
-    # stages 长度限制
-    stages_in = payload.get("stages")
-    if stages_in is not None:
-        if not isinstance(stages_in, (list, tuple)):
-            raise HTTPException(400, "stages 必须是数组")
-        if len(stages_in) > 16:
-            raise HTTPException(400, f"stages 最多 16 项（给了 {len(stages_in)}）")
-        valid_stages = {"script", "image", "video", "audio", "bgm",
-                        "edit", "report"}
-        bad = [s for s in stages_in if s not in valid_stages]
-        if bad:
-            raise HTTPException(400, f'未知阶段：{bad[:3]!r}（可选 {"/".join(sorted(valid_stages))}）')
-
-    start = int(payload.get("chapter") or 1)
-    count = int(payload.get("count") or 1)
-    count = max(1, min(30, count))          # 一次最多 30 集
-    chapters = list(range(start, start + count))
-
-    # 本次任务指定的引擎（可选，留空用配置默认值）
-    providers = payload.get("providers")
-    if providers is not None:
-        if not isinstance(providers, dict):
-            raise HTTPException(400, "providers 必须是对象")
-        from ..plugins import registry as _reg
-        _reg.load_all()
-        allowed = {
-            "script": set(_reg.registry_snapshot().get("script") or []),
-            "image": set(_reg.registry_snapshot().get("image") or []),
-            "video": set(_reg.registry_snapshot().get("video") or []),
-            "tts": set(_reg.registry_snapshot().get("tts") or []),
-            "bgm": set(_reg.registry_snapshot().get("bgm") or []),
-            "edit": set(_reg.registry_snapshot().get("edit") or []),
-        }
-        bad = []
-        for k, v in providers.items():
-            if k not in allowed:
-                bad.append(f"{k}（未知类别）")
-            elif v not in allowed[k]:
-                bad.append(f"{k}={v}（不存在该实现）")
-        if bad:
-            raise HTTPException(400, f'无效的引擎指定：{"；".join(bad)}')
-        # 只保留非空值
-        providers = {k: v for k, v in providers.items() if v} or None
-
-    # 日限额检查：今天已经烧超了就不许再提交新任务。
-    # 这是「事前」拦截，和熔断的「事中」中止互补——
-    # 2026-11-26 那次欠费事故里，如果当时有这个检查，
-    # 后面的几个任务根本不会启动。
-    _limit = float(getattr(config, "DAILY_COST_LIMIT_YUAN", 0) or 0)
-    if _limit > 0:
-        try:
-            from ..core.spend import spend as _spend
-            _today = float((_spend.daily_summary(days=1) or {}).get("today") or 0)
-        except Exception:  # noqa: BLE001
-            _today = 0.0
-        if _today >= _limit:
-            raise HTTPException(429, (
-                "今日已花费 ¥%.2f，超过日限额 ¥%.2f。"
-                "确认要继续请在 .env 里调整 DAILY_COST_LIMIT_YUAN。"
-                % (_today, _limit)))
-
-    # 空跑保护：mock 系插件产出的是占位图和静音，写的位置却和真跑一样。
-    # 如果目标项目已经存在，空跑会拿假数据覆盖真实剧本/配音/成片。
-    # 这个事故真实发生过（断剑月白的 40 镜剧本和配音被一次空跑覆盖）。
-    # 所以这里直接拒绝，让用户换个项目名再空跑。
-    _is_dry = bool(providers) and (
-        providers.get("script") == "mock"
-        and providers.get("image") in ("placeholder", "mock"))
-    if _is_dry:
-        _proj_dir = PROJECTS / str(project)
-        if _proj_dir.exists():
-            raise HTTPException(409, (
-                "「%s」已经有数据了，空跑会用它覆盖真实剧本和配音。"
-                "空跑请用一个新项目名（比如 %s_空跑）。"
-                % (project, project)))
-
-    # 防重复提交：同项目 + 集数有交集的任务已经在跑或排队时，直接拒绝。
-    #
-    # 挡的是「按钮连点」「两个标签页同时点」这类误操作 ——
-    # 前端会禁用按钮，但那是尽力而为；真正可靠的是后端这一层。
-    # 每个重复任务都是真跑一遍（40 镜真出图），代价不小。
-    try:
-        with manager._lock:
-            for _j in manager.jobs.values():
-                if (_j.project or "") != project:
-                    continue
-                if _j.status not in ("queued", "running", "pending"):
-                    continue
-                overlap = set(_j.chapters or []) & set(chapters)
-                if overlap:
-                    raise HTTPException(409, (
-                        "《%s》第 %s 集已经有任务在跑了（任务 %s，状态 %s）。"
-                        "先等它结束，或者去任务列表里取消它。"
-                        % (project,
-                           "、".join(str(x) for x in sorted(overlap)),
-                           _j.id, _j.status)))
-    except HTTPException:
-        raise
-    except Exception:  # noqa: BLE001
-        # 检查本身出错不能让正常提交失败
-        pass
-
-    job = manager.submit(
-        project, chapters,
-        source_text=payload.get("topic") or payload.get("source_text") or "",
-        target_shots=int(payload.get("target_shots") or 40),
-        stages=payload.get("stages"),
-        priority=payload.get("priority") or "normal",
-        providers=providers,
-    )
-    return job.to_dict()
 
 
 # ---------------------------------------------------------------- 危险操作确认
@@ -2042,31 +1870,6 @@ def resources_policy(payload: dict = Body(default={})):
     return {"ok": True, "policy": resources.set_policy(**payload)}
 
 
-@app.get("/api/jobs/{job_id}/progress")
-def job_progress(job_id, full: bool = False):
-    """详细进度：每阶段的每个细项（含耗时、成本、日志、ETA）。
-
-    full=true 时返回全部细项明细；默认只返回摘要。
-    """
-    from ..core.progress import tracker
-
-    snap = tracker.snapshot(job_id, include_items=full)
-    if snap is None:
-        raise HTTPException(404, "没有这个任务的进度记录")
-    return snap
-
-
-@app.get("/api/jobs/{job_id}/progress/summary")
-def job_progress_summary(job_id):
-    """精简进度（给轮询用，不含细项明细）。"""
-    from ..core.progress import tracker
-
-    snap = tracker.summary(job_id)
-    if snap is None:
-        raise HTTPException(404, "没有这个任务的进度记录")
-    return snap
-
-
 @app.get("/api/progress/all")
 def progress_all():
     """所有正在追踪的任务。"""
@@ -2110,25 +1913,6 @@ def gpu_task_usage(job_id):
     return {"active": True, "job_id": job_id, **usage}
 
 
-@app.post("/api/jobs/{job_id}/priority")
-def set_job_priority(job_id, payload: dict = Body(...)):
-    """调整排队中任务的优先级。"""
-    pri = (payload.get("priority") or "normal").strip()
-    ok, msg = manager.set_priority(job_id, pri)
-    if not ok:
-        raise HTTPException(400, msg)
-    job = manager.get(job_id)
-    return {"ok": True, "msg": msg, "job": job.to_dict() if job else None}
-
-
-@app.post("/api/jobs/concurrency")
-def set_concurrency(payload: dict = Body(...)):
-    """动态调整并发数。"""
-    n = int(payload.get("max_concurrent") or 1)
-    ok, msg = manager.set_max_concurrent(n)
-    return {"ok": ok, "msg": msg, "max_concurrent": manager.max_concurrent}
-
-
 @app.get("/api/ratelimit")
 def ratelimit_status():
     """限速状态。"""
@@ -2155,101 +1939,6 @@ def ratelimit_reset():
         raise HTTPException(400, "限速器未启用")
     manager.limiter.reset_daily()
     return {"ok": True}
-
-
-@app.get("/api/jobs")
-def list_jobs(limit: int = 50):
-    return manager.list(limit)
-
-
-@app.get("/api/jobs/queue")
-def job_queue():
-    """队列状态：正在跑的任务、排队中的任务及位置。"""
-    return manager.queue_state()
-
-
-@app.get("/api/jobs/{job_id}")
-def job_detail(job_id):
-    j = manager.get(job_id)
-    if not j:
-        raise HTTPException(404, "任务不存在")
-
-    data = j.to_dict()
-
-    # 补充这一集的实时数据（state / 成本 / 日志尾巴 / 产物）
-    try:
-        ch = PROJECTS / j.project / (f"chapter_{j.chapter:03d}")
-        if ch.exists():
-            st = _read_json(ch / "state.json", {}) or {}
-            items = st.get("items") or {}
-
-            counts = {}
-            for v in items.values():
-                k = v.get("status", "unknown")
-                counts[k] = counts.get(k, 0) + 1
-
-            by_stage = {}
-            for key, v in items.items():
-                stage = key.split("_")[0]
-                d = by_stage.setdefault(stage, {"done": 0, "ok": 0,
-                                                "degraded": 0, "failed": 0})
-                d["done"] += 1
-                s = v.get("status")
-                if s == "ok":
-                    d["ok"] += 1
-                elif s == "degraded":
-                    d["degraded"] += 1
-                elif s == "failed":
-                    d["failed"] += 1
-
-            cost = _read_json(ch / "cost.json", {}) or {}
-            todos = _read_json(ch / "manual_todo" / "todos.json", []) or []
-
-            events = []
-            ev_path = ch / "logs" / "events.jsonl"
-            if ev_path.exists():
-                lines = ev_path.read_text(encoding="utf-8",
-                                          errors="replace").splitlines()
-                for line in lines[-40:]:
-                    try:
-                        events.append(json.loads(line))
-                    except Exception:  # noqa: BLE001
-                        continue
-
-            video = _chapter_video(ch, j.project, j.chapter)
-            data["state_counts"] = counts
-            data["by_stage"] = by_stage
-            data["cost"] = cost.get("summary") or {}
-            data["cost_records"] = (cost.get("records") or [])[-40:]
-            data["todos"] = todos
-            data["events"] = events
-            data["has_video"] = video is not None
-            data["video_size"] = video.stat().st_size if video is not None else 0
-            data["has_report"] = (ch / "report.xlsx").exists()
-            data["has_pack"] = (ch / "pack").exists()
-    except Exception as exc:  # noqa: BLE001
-        data["enrich_error"] = str(exc)
-
-    return data
-
-
-@app.delete("/api/jobs/{job_id}")
-def delete_job(job_id: str):
-    """删除一条任务记录。
-
-    清理测试残留、删掉不想要的失败任务都走这里。
-    不直接改 _jobs.json 的原因：服务在跑时内存里的副本会把它覆盖回去。
-    """
-    ok, reason = manager.delete(job_id)
-    if not ok:
-        raise HTTPException(409 if "跑" in reason else 404, reason)
-    return {"ok": True, "deleted": job_id}
-
-
-@app.post("/api/jobs/{job_id}/cancel")
-def cancel_job(job_id):
-    ok, msg = manager.cancel(job_id)
-    return {"ok": ok, "message": msg}
 
 
 # ---------------------------------------------------------------- 修补
@@ -3653,6 +3342,10 @@ app.include_router(ledger_router)
 # ---- 路由：版本与快照
 from .routers.versions import router as versions_router  # noqa: E402
 app.include_router(versions_router)
+
+# ---- 路由：任务
+from .routers.jobs import router as jobs_router  # noqa: E402
+app.include_router(jobs_router)
 
 
 # 静态资源（前端 js/css）
