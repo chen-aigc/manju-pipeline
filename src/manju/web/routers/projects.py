@@ -16,11 +16,8 @@ script.json、logs/、manual_todo/ 等文件；写操作都走 danger 确认或
 import json
 from pathlib import Path
 import shutil
-from fastapi import (APIRouter, Body, File, HTTPException, Query, Request,
-                     UploadFile)
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import (APIRouter, Body, File, HTTPException, UploadFile)
 
-from ... import config
 from ...core import integrity
 from ..helpers import chapter_video as _chapter_video
 from ..helpers import fmt_ts as _fmt_ts
@@ -28,7 +25,7 @@ from ..helpers import name_quote
 from ..helpers import read_json as _read_json
 from ..paths import chapter_dir as _chapter_dir
 from ..paths import proj_dir as _proj_dir
-from ..paths import projects_dir, safe_rel
+from ..paths import projects_dir
 from ..state import manager
 
 router = APIRouter()

@@ -7,21 +7,18 @@
 它们是「外围能力」，业务耦合最浅，所以放最后拆。
 """
 import json
-from fastapi import (APIRouter, Body, File, HTTPException, Query, Request,
-                     UploadFile)
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import (APIRouter, Body, HTTPException, Request)
 
 from ... import config
 from ...core.danger import danger
 from ..helpers import chapter_video as _chapter_video
-from ..helpers import fmt_ts as _fmt_ts
 from ..helpers import name_quote  # noqa: F401
 from ..helpers import read_json as _read_json
 from ..paths import chapter_dir as _chapter_dir
 from ..paths import proj_dir as _proj_dir
 from pathlib import Path
 
-from ..paths import projects_dir, safe_rel
+from ..paths import projects_dir
 from ..helpers import EDITABLE
 from ..helpers import build_preview as _build_preview
 from ..helpers import key_status as _key_status
@@ -200,7 +197,7 @@ def cleanup(payload: dict = Body(default={})):
                 except OSError:
                     pass
             if n:
-                dirs.append(f"{hist.relative_to(PROJECTS)} ({n} 个)")
+                dirs.append(f"{hist.relative_to(projects_dir())} ({n} 个)")
 
     trash = projects_dir() / "_trash"
     if trash.exists():
@@ -276,7 +273,7 @@ def global_stats():
 @router.post("/api/confirm/request")
 def confirm_request(request: Request, payload: dict = Body(...)):
     """申请危险操作的确认 token（不会执行任何操作）。"""
-    from ...core.danger import danger, OPS
+    from ...core.danger import OPS
 
     op = (payload.get("op") or "").strip()
     params = payload.get("params") or {}
@@ -294,7 +291,6 @@ def confirm_request(request: Request, payload: dict = Body(...)):
 @router.post("/api/confirm/verify")
 def confirm_verify(payload: dict = Body(...)):
     """校验 token（不消费）。"""
-    from ...core.danger import danger
 
     tok = payload.get("token") or ""
     ok, info = danger.verify(tok, payload.get("params"))
@@ -303,18 +299,15 @@ def confirm_verify(payload: dict = Body(...)):
 @router.get("/api/confirm/pending")
 def confirm_pending():
     """当前挂起的确认。"""
-    from ...core.danger import danger
     return {"pending": danger.pending()}
 
 @router.get("/api/confirm/history")
 def confirm_history(limit: int = 50):
     """危险操作历史。"""
-    from ...core.danger import danger
     return {"history": danger.history(limit)}
 
 @router.post("/api/confirm/cancel")
 def confirm_cancel(payload: dict = Body(...)):
-    from ...core.danger import danger
     ok, msg = danger.cancel(payload.get("token") or "")
     return {"ok": ok, "msg": msg}
 
@@ -351,7 +344,6 @@ def batch_execute(request: Request, name, chapter,
     delete 需要 confirm_token。
     """
     from ...core.assets_mgr import BatchOps
-    from ...core.danger import danger
 
     d = _chapter_dir(name, chapter)
     op = payload.get("op") or ""
@@ -641,7 +633,6 @@ def resources_cleanup(request: Request,
     dry_run=true 时不需要 token（只预览）。
     """
     from ...core.resources import resources
-    from ...core.danger import danger
 
     dry = payload.get("dry_run", True)
     max_safety = payload.get("max_safety") or "safe"
@@ -674,7 +665,6 @@ def resources_lru(request: Request,
                   payload: dict = Body(default={})):
     """按 LRU 淘汰。真删必须带 confirm_token。"""
     from ...core.resources import resources
-    from ...core.danger import danger
 
     target = int(payload.get("target_free_mb") or 500)
     dry = payload.get("dry_run", True)

@@ -14,6 +14,8 @@
     · 无状态的常量/函数 → 放 paths.py
     · 纯路由相关的缓存（如缩略图）→ 留在对应 router 里
 """
+import time
+
 from .jobs import JobManager
 from .paths import PROJECTS
 

@@ -6,20 +6,13 @@
 审核是人工过片子的队列；状态体检查 state.json 是否漂移。
 这些逻辑都在 core 里，这里只搬 HTTP 层。
 """
-from fastapi import (APIRouter, Body, File, HTTPException, Query, Request,
-                     UploadFile)
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import (APIRouter, Body, HTTPException)
 
-from ... import config
 from ...core.danger import danger
-from ..helpers import chapter_video as _chapter_video
-from ..helpers import fmt_ts as _fmt_ts
 from ..helpers import name_quote  # noqa: F401
 from ..helpers import read_json as _read_json
 from ..paths import chapter_dir as _chapter_dir
 from ..paths import proj_dir as _proj_dir
-from ..paths import projects_dir, safe_rel
-from ..state import manager
 
 router = APIRouter()
 
@@ -47,7 +40,6 @@ def trash_get(tid):
 def trash_restore(tid, payload: dict = Body(default={})):
     """还原回收站条目到原位置（需要确认 token）。"""
     from ...core.trash import trash
-    from ...core.danger import danger
 
     # 还原前置判断
     from ...core.rollback_guard import guard
@@ -83,7 +75,6 @@ def trash_restore(tid, payload: dict = Body(default={})):
 def trash_purge(tid, confirm_token: str = ""):
     """永久删除回收站条目（需要确认 token）。"""
     from ...core.trash import trash
-    from ...core.danger import danger
 
     params = {"trash_id": tid}
     ok, info = danger.consume(confirm_token, params)
@@ -109,7 +100,6 @@ def trash_purge_expired():
 def trash_clear(confirm_token: str = ""):
     """清空回收站（需要确认 token）。"""
     from ...core.trash import trash
-    from ...core.danger import danger
 
     ok, info = danger.consume(confirm_token, {"action": "clear_all"})
     if not ok:

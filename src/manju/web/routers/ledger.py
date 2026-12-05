@@ -12,11 +12,9 @@
 """
 import time
 from fastapi import APIRouter, Body, HTTPException, Request
-from fastapi.responses import JSONResponse
 
 from ... import config
 from ..paths import projects_dir
-from ..state import manager
 
 def _daily_from_usage(days: int = 7) -> dict:
     """从 usage.db 算「今日 / 最近 N 天 / 累计」。

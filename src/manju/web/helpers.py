@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 
 from .. import config
+from .paths import proj_dir as _proj_dir
 
 
 # 成片可能被导出成各种名字。按优先级从「标准名」到「语义化名」依次找。

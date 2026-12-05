@@ -33,7 +33,6 @@ router = APIRouter()
 @router.get("/api/versions/{name}/{chapter}")
 def versions_overview(name, chapter):
     """版本总览：剧本版本、镜头变体、快照。"""
-    from ...core.versioning import VersionManager
 
     proj = _proj_dir(name)
     vm = VersionManager(proj, chapter=int(chapter))
@@ -42,7 +41,6 @@ def versions_overview(name, chapter):
 @router.get("/api/versions/{name}/{chapter}/script")
 def versions_script(name, chapter):
     """剧本版本列表。"""
-    from ...core.versioning import VersionManager
 
     vm = VersionManager(_proj_dir(name), chapter=int(chapter))
     return {"versions": vm.list_script_versions()}
@@ -50,7 +48,6 @@ def versions_script(name, chapter):
 @router.post("/api/versions/{name}/{chapter}/script/archive")
 def versions_script_archive(name, chapter, payload: dict = Body(default={})):
     """手动归档当前剧本。"""
-    from ...core.versioning import VersionManager
 
     vm = VersionManager(_proj_dir(name), chapter=int(chapter))
     meta = vm.archive_script(
@@ -63,7 +60,6 @@ def versions_script_archive(name, chapter, payload: dict = Body(default={})):
 @router.get("/api/versions/{name}/{chapter}/script/{version_id}")
 def versions_script_read(name, chapter, version_id):
     """读某个版本的剧本内容。"""
-    from ...core.versioning import VersionManager
 
     vm = VersionManager(_proj_dir(name), chapter=int(chapter))
     fv = vm.file_versions("script.json")
@@ -75,7 +71,6 @@ def versions_script_read(name, chapter, version_id):
 @router.get("/api/versions/{name}/{chapter}/script/{va}/diff/{vb}")
 def versions_script_diff(name, chapter, va, vb):
     """两个版本的差异。"""
-    from ...core.versioning import VersionManager
 
     vm = VersionManager(_proj_dir(name), chapter=int(chapter))
     fv = vm.file_versions("script.json")
@@ -84,7 +79,6 @@ def versions_script_diff(name, chapter, va, vb):
 @router.post("/api/versions/{name}/{chapter}/script/{version_id}/rollback")
 def versions_script_rollback(name, chapter, version_id, payload: dict = Body(default={})):
     """回滚剧本到某版本（需要确认 token）。"""
-    from ...core.versioning import VersionManager
     from ...core.danger import danger
 
     # 回滚前置判断
@@ -151,7 +145,6 @@ def versions_script_rollback(name, chapter, version_id, payload: dict = Body(def
 @router.get("/api/versions/{name}/{chapter}/shots/{shot_id}")
 def versions_shot(name, chapter, shot_id, kind: str = "image"):
     """某镜头的所有版本。"""
-    from ...core.versioning import VersionManager
 
     vm = VersionManager(_proj_dir(name), chapter=int(chapter))
     sv = vm.shot_versions(kind)
@@ -165,7 +158,6 @@ def versions_shot(name, chapter, shot_id, kind: str = "image"):
 @router.post("/api/versions/{name}/{chapter}/shots/{shot_id}/choose")
 def versions_shot_choose(name, chapter, shot_id, payload: dict = Body(...)):
     """选用某版本（需要确认 token）。"""
-    from ...core.versioning import VersionManager
     from ...core.danger import danger
 
     ver = (payload.get("version") or "").strip()
@@ -195,7 +187,6 @@ def versions_shot_choose(name, chapter, shot_id, payload: dict = Body(...)):
 @router.get("/api/snapshots/{name}")
 def snapshots_list(name):
     """项目快照列表。"""
-    from ...core.versioning import ProjectSnapshots
 
     ps = ProjectSnapshots(_proj_dir(name))
     return {"snapshots": ps.list()}
@@ -203,7 +194,6 @@ def snapshots_list(name):
 @router.post("/api/snapshots/{name}")
 def snapshots_create(name, payload: dict = Body(default={})):
     """创建快照。"""
-    from ...core.versioning import VersionManager
 
     chapter = int(payload.get("chapter") or 1)
     vm = VersionManager(_proj_dir(name), chapter=chapter)
@@ -217,7 +207,6 @@ def snapshots_create(name, payload: dict = Body(default={})):
 @router.post("/api/snapshots/{name}/{snapshot_dir}/restore")
 def snapshots_restore(name, snapshot_dir, payload: dict = Body(default={})):
     """从快照还原（需要确认 token）。"""
-    from ...core.versioning import ProjectSnapshots
     from ...core.danger import danger
 
     # 还原前置判断
@@ -256,7 +245,6 @@ def snapshots_restore(name, snapshot_dir, payload: dict = Body(default={})):
 @router.delete("/api/snapshots/{name}/{snapshot_dir}")
 def snapshots_delete(name, snapshot_dir, confirm_token: str = ""):
     """删除快照（需要确认 token）。"""
-    from ...core.versioning import ProjectSnapshots
     from ...core.danger import danger
 
     params = {"project": name, "dir": snapshot_dir}

@@ -7,22 +7,15 @@
 """
 import json
 import shutil
-from fastapi import (APIRouter, Body, File, HTTPException, Query, Request,
-                     UploadFile)
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import (APIRouter, Body, File, HTTPException, UploadFile)
+from fastapi.responses import FileResponse
 
-from ... import config
 from ...core.danger import danger
-from ..helpers import chapter_video as _chapter_video
-from ..helpers import fmt_ts as _fmt_ts
 from ..helpers import name_quote  # noqa: F401
-from ..helpers import read_json as _read_json
 from ..paths import chapter_dir as _chapter_dir
-from ..paths import proj_dir as _proj_dir
-from ..paths import projects_dir, safe_rel
+from ..paths import projects_dir
 from pathlib import Path
 from ..helpers import guess_kind as _guess_kind
-from ..state import manager
 
 router = APIRouter()
 
@@ -115,7 +108,6 @@ def assets_replace(name, chapter, shot_id, payload: dict = Body(...)):
         backup: 是否备份旧版（默认 true）
     """
     from ...core.assets_mgr import AssetReplacer
-    from ...core.danger import danger
     import re as _re
 
     d = _chapter_dir(name, chapter)
@@ -196,7 +188,6 @@ async def assets_upload(name, chapter, shot_id,
 def assets_restore(name, chapter, shot_id, payload: dict = Body(...)):
     """把某个变体还原为正式素材（需要确认 token）。"""
     from ...core.assets_mgr import AssetReplacer
-    from ...core.danger import danger
     import re as _re
 
     d = _chapter_dir(name, chapter)
@@ -248,7 +239,6 @@ def assets_restore(name, chapter, shot_id, payload: dict = Body(...)):
 def manual_pending_file(project: str = "", chapter: int = 1,
                         file: str = ""):
     """读 _待确认/ 里的单个文件（给缩略图用）。"""
-    from fastapi.responses import FileResponse
 
     if not project or not file:
         raise HTTPException(400, "缺参数")
@@ -450,7 +440,7 @@ def manual_pending_clear(payload: dict = Body(...)):
     # 走回收站
     try:
         from ...core.trash import TrashManager
-        tm = TrashManager(PROJECTS)
+        tm = TrashManager(projects_dir())
         paths = [f for f in pending.iterdir() if f.is_file()]
         if paths:
             tm.move(paths, op="清理待确认")
@@ -648,7 +638,6 @@ def export_pack_api(payload: dict = Body(...)):
 @router.get("/api/pack/download/{project}/{chapter}")
 def download_pack(project: str, chapter: int):
     """下载已导出的素材包 zip。"""
-    from fastapi.responses import FileResponse
 
     base = projects_dir() / project / (f"chapter_{chapter:03d}")
     zips = sorted(base.glob("素材包_*.zip"))
