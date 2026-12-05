@@ -131,15 +131,21 @@ class TestNoDuplicateRoute:
     def test_route_count_is_reasonable(self):
         """路由数量别无故掉一半（防止重构时漏掉整段）。
 
-        当前 137 条。留宽一点，只挡「大规模丢失」这种事故。
+        当前 139 个操作。留宽一点，只挡「大规模丢失」这种事故。
+
+        为什么用 openapi() 而不是遍历 app.routes：
+            FastAPI 新版的 include_router 是懒展开的 ——
+            app.routes 里存的是 _IncludedRouter 占位对象（没有 path），
+            直接遍历会漏掉「拆到 routers/ 里的路由」，测试假红。
+            openapi() 会把全部路由展开，且与 FastAPI 版本无关。
         """
-        n = len([r for r in server.app.routes
-                 if getattr(r, "path", "").startswith("/api")])
-        assert n >= 130, "REST 路由只剩 %d 条，疑似整段丢失" % n
+        spec = server.app.openapi()
+        n = sum(len(v) for v in spec["paths"].values())
+        assert n >= 130, "REST 路由只剩 %d 个操作，疑似整段丢失" % n
 
     def test_key_endpoints_exist(self):
         """几个关键路由必须存在（防止编辑误删）。"""
-        paths = {getattr(r, "path", "") for r in server.app.routes}
+        paths = set(server.app.openapi()["paths"].keys())
         must = [
             "/api/health",
             "/api/projects",

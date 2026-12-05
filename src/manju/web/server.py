@@ -33,9 +33,9 @@ from ..core.auth import auth, ROLES, ROLE_INFO, PERMISSIONS
 from .jobs import JobManager
 from .paths import PROJECTS, STATIC_DIR
 from .paths import safe_rel as _safe_rel
+from .state import manager
 
 app = FastAPI(title="漫剧工厂", docs_url="/api/docs")
-manager = JobManager(PROJECTS)
 
 
 def _startup_backup():
@@ -646,73 +646,6 @@ def _read_json(path, default=None):
     except Exception:  # noqa: BLE001
         return default
 
-
-# ---------------------------------------------------------------- 页面
-_HEALTH_CACHE = {"ts": 0.0, "data": None}
-_HEALTH_TTL = 8.0          # 秒，别每次都探 ComfyUI
-
-
-def _comfy_url():
-    """ComfyUI 地址（兼容两种配置名）。"""
-    return (getattr(config, "COMFY_URL", "")
-            or getattr(config, "COMFY_HOST", "")
-            or "http://127.0.0.1:8188").rstrip("/")
-
-
-def _probe_comfy(timeout=0.6):
-    """探 ComfyUI 是否在线。超时压到 0.6 秒，避免页面被拖住。"""
-    try:
-        import httpx
-        with httpx.Client(timeout=timeout, trust_env=False) as c:
-            return c.get(_comfy_url() + "/system_stats").status_code == 200
-    except Exception:  # noqa: BLE001
-        return False
-
-
-@app.get("/api/health")
-def health(fresh: int = 0):
-    import time as _t
-    now = _t.time()
-    if (not fresh) and _HEALTH_CACHE["data"] is not None \
-            and now - _HEALTH_CACHE["ts"] < _HEALTH_TTL:
-        return _HEALTH_CACHE["data"]
-
-    from ..plugins import registry
-    out = {"ok": True, "projects_dir": str(PROJECTS)}
-    try:
-        out["providers"] = registry.registry_snapshot()
-    except Exception as exc:  # noqa: BLE001
-        out["providers_error"] = str(exc)
-
-    out["comfyui"] = _probe_comfy()
-    out["llm"] = bool(config.LLM_API_KEY)
-    out["running"] = manager._running
-    out["jobs"] = len(manager.jobs)
-
-    # 磁盘占用（走缓存，全盘 rglob 不做第二次）
-    disk = {}
-    try:
-        import shutil as _sh
-        total, used, free = _sh.disk_usage(PROJECTS)
-        disk = {"total_gb": round(total / 1024 ** 3, 1),
-                "free_gb": round(free / 1024 ** 3, 1)}
-        prev = (_HEALTH_CACHE.get("disk") or {})
-        if prev and now - prev.get("ts", 0) < 120:
-            disk["projects_mb"] = prev["mb"]
-        else:
-            size = sum(f.stat().st_size for f in PROJECTS.rglob("*")
-                       if f.is_file())
-            disk["projects_mb"] = round(size / 1024 / 1024, 1)
-            _HEALTH_CACHE["disk"] = {"ts": now, "mb": disk["projects_mb"]}
-        disk["limit_mb"] = config.PROJECT_DISK_MAX_MB
-        disk["over_limit"] = disk["projects_mb"] > config.PROJECT_DISK_MAX_MB
-    except Exception:  # noqa: BLE001
-        pass
-    out["disk"] = disk
-
-    _HEALTH_CACHE["ts"] = now
-    _HEALTH_CACHE["data"] = out
-    return out
 
 
 @app.post("/api/health/fix")
@@ -3769,57 +3702,10 @@ def chapter_audit_read(name, chapter):
     return {"exists": True, "path": str(rp), **data}
 
 
-@app.get("/api/plugins")
-def plugins_list():
-    """插件清单 + 接口规范校验。"""
-    from ..plugins import registry, interface
-
-    registry.load_all(force=True)
-    snapshot = registry.registry_snapshot()
-    checks = interface.check_all()
-
-    kinds = {}
-    for kind, names in snapshot.items():
-        kinds[kind] = []
-        for n in names:
-            errs = checks.get(f"{kind}/{n}", [])
-            kinds[kind].append({"name": n, "ok": not errs, "errors": errs})
-
-    total = sum(len(v) for v in kinds.values())
-    bad = sum(1 for v in kinds.values() for x in v if not x["ok"])
-    return {"kinds": kinds, "total": total, "failed": bad,
-            "summary": interface.report()}
 
 
-@app.get("/api/capabilities")
-def capabilities():
-    """能力清单：3D / 电台等扩展接口是否就绪。"""
-    from ..plugins import registry
-    from ..core import extensions as ext
 
-    registry.load_all(force=True)
-    snap = registry.registry_snapshot()
 
-    p3d = ext.probe_3d()
-    pradio = ext.probe_radio()
-
-    return {
-        "3d": {
-            "available": p3d["available"],
-            "enabled": bool(p3d["blender_exe"]),
-            "blender_exe": p3d["blender_exe"],
-            "scenes": p3d["scenes"],
-            "video_providers": snap.get("video", []),
-            "note": p3d["note"],
-        },
-        "radio": {
-            "available": pradio["available"],
-            "enabled": True,
-            "tts": pradio["tts"],
-            "bgm": pradio["bgm"],
-            "note": pradio["note"],
-        },
-    }
 
 
 @app.get("/api/radio/schema")
@@ -4548,6 +4434,10 @@ from .routers.media import _thumb_for  # noqa: E402,F401
 # ---- 路由：媒体类（首页 / 缩略图 / 媒体文件）
 from .routers.media import router as media_router  # noqa: E402
 app.include_router(media_router)
+
+# ---- 路由：系统类（健康 / 插件 / 能力）
+from .routers.system import router as system_router  # noqa: E402
+app.include_router(system_router)
 
 
 # 静态资源（前端 js/css）
