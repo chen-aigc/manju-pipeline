@@ -1,7 +1,7 @@
-﻿@echo off
+@echo off
 chcp 65001 >nul
 title 漫剧工厂 · 收紧配置文件权限
-cd /d "%~dp0"
+cd /d "%~dp0..\.."
 
 echo.
 echo   这个脚本把 .env 的权限改成「只有你本人 + 系统 + 管理员」能访问。

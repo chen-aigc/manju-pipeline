@@ -202,7 +202,8 @@ class TestEnvAclScript:
         from pathlib import Path
 
         root = Path(__file__).resolve().parent.parent
-        p = root / "收紧权限.bat"
+        # 2026-12-05 起，启动脚本统一收进 tools/launch/（根目录不再平铺 .bat）
+        p = root / "tools" / "launch" / "收紧权限.bat"
         assert p.exists(), "缺少 .env 权限收紧脚本"
         text = p.read_text(encoding="utf-8", errors="replace")
         assert "icacls" in text
@@ -213,8 +214,8 @@ class TestEnvAclScript:
         from pathlib import Path
 
         root = Path(__file__).resolve().parent.parent
-        text = (root / "收紧权限.bat").read_text(encoding="utf-8",
-                                                  errors="replace")
+        text = (root / "tools" / "launch" / "收紧权限.bat").read_text(
+            encoding="utf-8", errors="replace")
         assert "%USERNAME%:(F)" in text
         assert "Administrators:(F)" in text
 
