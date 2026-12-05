@@ -66,3 +66,16 @@ def chapter_video(d, name, num):
 # 兼容旧名字
 _read_json = read_json
 _chapter_video = chapter_video
+
+def fmt_ts(ts):
+    if not ts:
+        return ""
+    import time as _t
+    return _t.strftime("%Y-%m-%d %H:%M", _t.localtime(ts))
+
+def name_quote(name):
+    from urllib.parse import quote
+    return quote(name)
+
+# 兼容旧名字
+_fmt_ts = fmt_ts
