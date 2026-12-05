@@ -478,92 +478,6 @@ async def auth_middleware(request: Request, call_next):
 # ---------------------------------------------------------------- 修补
 
 
-
-
-@app.get("/api/audit/{name}/{chapter}")
-def get_audit(name, chapter: int):
-    """一次性返回这一集的全部质量审核结果。
-
-    三份报告分别来自不同机制，放在一起看才有意义：
-        consistency_report.json  像素指纹对基准（找出整体明暗异常）
-        cluster_audit.json       批内聚类（找出「和同批角色不像」的那几镜）
-        characters/ 目录         哪些角色有三视图、哪些只有单张
-
-    为什么合在一个接口返回：
-        前端要同时展示这三块，分三次请求既慢又容易拿到不一致的快照。
-        这里读的是同一时刻的磁盘文件，至少保证前后一致。
-    """
-    d = _proj_dir(name) / (f"chapter_{int(chapter):03d}")
-
-    consistency = _read_json(d / "consistency_report.json", None)
-    cluster = _read_json(d / "cluster_audit.json", None)
-
-    # 角色三视图状态
-    # 定妆照目录有两个可能的叫法：characters（新）和 chars（旧项目）
-    # 两边都要看，否则老项目会显示「角色数 0」。
-    chars = []
-    chars_dir = None
-    for cand in ("characters", "chars"):
-        p = d / cand
-        if p.exists():
-            chars_dir = p
-            break
-    if chars_dir is not None:
-        try:
-            from ..core.char_views import find_views, VIEW_SUFFIXES
-            seen = set()
-            # 1) 子目录形式的角色
-            for p in chars_dir.iterdir():
-                if p.is_dir():
-                    seen.add(p.name)
-            # 2) 平铺文件形式的角色（取文件名第一段）
-            for p in chars_dir.iterdir():
-                if not p.is_file():
-                    continue
-                if p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
-                    continue
-                stem = p.stem
-                # 跳过自动生成的拼图和对比图
-                if stem.endswith("_sheet") or stem.startswith("_"):
-                    continue
-                # 去掉 _三视图_front 之类的后缀
-                for suffix in VIEW_SUFFIXES:
-                    for sep in ("_三视图_", "_", " "):
-                        tag = sep + suffix
-                        if stem.endswith(tag):
-                            stem = stem[:-len(tag)]
-                            break
-                base = stem.split("_")[0]
-                if base:
-                    seen.add(base)
-
-            for cname in sorted(seen):
-                views = find_views(chars_dir, cname)
-                sheet = None
-                for cand in (chars_dir / cname / (f"{cname}_sheet.png"),
-                             chars_dir / (f"{cname}_sheet.png")):
-                    if cand.exists():
-                        sheet = cand
-                        break
-                chars.append({
-                    "name": cname,
-                    "dir": chars_dir.name,
-                    "views": sorted(views.keys()),
-                    "has_sheet": bool(sheet),
-                    "sheet_path": str(sheet) if sheet else "",
-                })
-        except Exception as exc:  # noqa: BLE001
-            chars = [{"error": str(exc)[:120]}]
-
-    return {
-        "project": name,
-        "chapter": chapter,
-        "consistency": consistency,
-        "cluster": cluster,
-        "characters": chars,
-    }
-
-
 # ---------------------------------------------------------------------------
 # 废图标记（人工审核）
 #
@@ -592,10 +506,6 @@ def _list_3d_scenes():
         for p in base.rglob("*.blend"):
             out.append(str(p))
     return out[:50]
-
-
-
-
 
 
 # ---------------------------------------------------------------- 素材包
