@@ -15,6 +15,10 @@ router = APIRouter()
 
 @router.get("/api/memory/{name}")
 def get_memory(name):
+    """读一个项目的记忆库（角色 / 道具 / 世界观 / 视觉 / 剧情）。
+
+为什么把空分区也返回：前端按固定区块渲染，缺字段会显示 undefined；
+统一给空对象，界面逻辑就不用到处判空。"""
     d = _proj_dir(name)
     path = d / "memory.json"
     mem = _read_json(path, None)
@@ -61,6 +65,10 @@ def update_memory(name, payload: dict = Body(...)):
 
 @router.delete("/api/memory/{name}/characters/{char}")
 def delete_character(name, char):
+    """删一个角色（同时清理它在各镜头里的引用）。
+
+为什么不是简单地从 characters 里 pop：
+镜头里留着 character 名会变成「幽灵角色」，重跑时找不到设定会静默降级。"""
     d = _proj_dir(name)
     path = d / "memory.json"
     from ... import memory as mem_mod
@@ -109,6 +117,9 @@ def add_character(name, payload: dict = Body(...)):
 
 @router.delete("/api/memory/{name}/props/{prop}")
 def delete_prop(name, prop):
+    """删一个道具（同样要清理镜头里的引用）。
+
+道具和角色一样，被镜头引用着；只删定义会让后续阶段拿不到外观描述。"""
     d = _proj_dir(name)
     path = d / "memory.json"
     from ... import memory as mem_mod
@@ -124,6 +135,10 @@ def delete_prop(name, prop):
 
 @router.post("/api/memory/{name}/props")
 def add_prop(name, payload: dict = Body(...)):
+    """新增道具（重名则更新）。
+
+为什么允许重名当更新：界面上的「加道具」和「改道具」是同一个表单，
+让后端按名字幂等，比让前端判断「这是新增还是修改」少一条分支。"""
     d = _proj_dir(name)
     path = d / "memory.json"
     from ... import memory as mem_mod

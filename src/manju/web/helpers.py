@@ -39,6 +39,11 @@ _CHAPTER_VIDEO_CANDIDATES = (
 )
 
 def read_json(path, default=None):
+    """读 JSON，失败返回 default（不抛异常）。
+
+为什么吞异常：这些文件是上一阶段工序写的中间产物，
+读的时候可能正被写、可能被手工改坏；一个坏文件不该让整个页面 500，
+返回默认值让界面显示「暂无数据」更合理。"""
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
@@ -71,12 +76,21 @@ _read_json = read_json
 _chapter_video = chapter_video
 
 def fmt_ts(ts):
+    """把时间戳格式化成「2026-12-06 02:41」。
+
+为什么不用 datetime.fromtimestamp(...).strftime：
+这里只要本机时区，少一次对象创建；而且在 Windows 上
+localtime 对 0 值返回空串更可控（界面上显示空白比显示 1970 好）。"""
     if not ts:
         return ""
     import time as _t
     return _t.strftime("%Y-%m-%d %H:%M", _t.localtime(ts))
 
 def name_quote(name):
+    """把项目名编码成能放进 URL 的形式（中文名必需）。
+
+为什么单独包一层：封面图地址是拼出来的 <img src="/media/...">，
+中文项目名不编码会被浏览器截断，缩略图 404。"""
     from urllib.parse import quote
     return quote(name)
 
@@ -84,6 +98,11 @@ def name_quote(name):
 _fmt_ts = fmt_ts
 
 def guess_kind(ext: str) -> str:
+    """按扩展名猜素材类型（image / video / audio / other）。
+
+为什么按扩展名而不是嗅探文件头：
+这里只是给人工归位时排序用的粗分类，猜错代价很小；
+嗅探要读文件头，几十个素材会明显拖慢待认领列表。"""
     if ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
         return "image"
     if ext in (".mp4", ".mov", ".webm", ".mkv"):

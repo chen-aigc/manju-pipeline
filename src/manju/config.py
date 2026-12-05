@@ -46,6 +46,11 @@ ASSETS_DIR = ROOT / "assets"
 
 
 def _load_env():
+    """读 .env 填进 os.environ（已存在的环境变量不覆盖）。
+
+为什么自己写而不是用 python-dotenv：
+    只有一个场景（本地开发读 .env），引依赖不值当；
+    另外生产环境是靠真实环境变量注入的，读不到 .env 也不该报错。"""
     p = ROOT / ".env"
     if not p.exists():
         return
@@ -699,5 +704,9 @@ EDIT_EXPORT_PACK = env("EDIT_EXPORT_PACK", "1") == "1"
 
 
 def ensure_dirs():
+    """确保数据目录存在（启动时调一次）。
+
+为什么集中在这里建：之前每个模块自己 mkdir，
+有的写 parents=True 有的没写，换个启动顺序就 FileNotFoundError。"""
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
