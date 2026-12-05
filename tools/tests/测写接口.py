@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """测试所有写接口（POST/PUT/PATCH/DELETE），找出 500 错误。"""
 import json
 import sys

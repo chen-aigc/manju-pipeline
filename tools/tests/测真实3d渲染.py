@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """测试真实的 Blender 3D 渲染。"""
 import sys
 
