@@ -3,7 +3,8 @@ name: CI
 # 每次 push 和 PR 都跑：
 #   1. ruff 静态检查（阻塞：有错误就失败）
 #   2. pytest 单元测试（阻塞）
-#   3. mypy 类型检查（不阻塞：只报告）
+#   3. pytest 覆盖率门槛 45%（阻塞，防覆盖率下滑）
+#   4. mypy 类型检查（不阻塞：只报告，29 个历史错误待清理）
 #
 # 为什么用 windows-latest：
 #   core/store.py 的跨进程文件锁用了 msvcrt（Windows 特有），
@@ -35,13 +36,15 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-timeout ruff mypy
+          pip install pytest pytest-timeout pytest-cov ruff mypy
 
       - name: ruff 静态检查
         run: python -m ruff check src/manju
 
-      - name: pytest 单元测试
-        run: python -m pytest tests/ -v
+      - name: pytest 单元测试（含覆盖率门槛 45%）
+        # 为什么设 45% 而目标写 51%：门槛要比当前低几个点，
+        # 否则任何小改动都卡 CI；它防的是「覆盖率明显下滑」，不是追求数字。
+        run: python -m pytest tests/ -v --cov=src/manju --cov-report=term --cov-fail-under=45
         env:
           PYTHONIOENCODING: utf-8
 

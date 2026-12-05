@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 title 漫剧工厂 · 配置 API Key
-cd /d "%~dp0"
+cd /d "%~dp0..\.."
 
 echo.
 echo   ================================================
