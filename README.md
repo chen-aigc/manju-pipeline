@@ -1386,7 +1386,10 @@ manju/
 │   │   ├── usage_db.py         用量审计
 │   │   └── ...
 │   ├── plugins/            10 类能力 54 个实现
-│   └── web/                FastAPI 服务 + 27 个模块的前端
+│   └── web/                FastAPI 服务（server.py 装配 + routers/ 12 模块）
+│       ├── server.py       590 行：app 创建 / 中间件 / include_router
+│       ├── routers/        139 个路由按前缀分 12 个文件
+│       └── paths/state/deps/helpers  公共设施（路径/单例/依赖/纯工具）
 │
 ├── models/                 本地模型缓存（bge 文本向量 / CLIP / ArcFace）
 ├── Dockerfile              容器镜像（263 MB，数据与模型走挂载）
