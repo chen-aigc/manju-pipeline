@@ -4,21 +4,12 @@
 记忆分文本/时序/视觉/校验四层，落盘在 memory.json；
 这里的接口给界面做增删改，冲突检测在 core/memory 里。
 """
-from fastapi import (APIRouter, Body, File, HTTPException, Query, Request,
-                     UploadFile)
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import (APIRouter, Body, HTTPException)
 
-from ... import config
-from ...core.danger import danger
-from ..helpers import chapter_video as _chapter_video
-from ..helpers import fmt_ts as _fmt_ts
 from ..helpers import name_quote  # noqa: F401
 from ..helpers import read_json as _read_json
-from ..paths import chapter_dir as _chapter_dir
 from ..paths import proj_dir as _proj_dir
-from ..paths import projects_dir, safe_rel
 from ..helpers import MEM_SECTIONS
-from ..state import manager
 
 router = APIRouter()
 

@@ -22,8 +22,7 @@
     写接口仍需人工过一遍：提交任务会真的起线程，测试用 mock provider 跑得很快。
 """
 import json
-from fastapi import APIRouter, Body, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Body, HTTPException
 
 from ... import config
 from ..helpers import chapter_video as _chapter_video

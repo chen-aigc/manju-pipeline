@@ -17,37 +17,19 @@
     POST /api/settings          改配置
     GET  /media/{path}          视频/图片（支持 Range）
 """
-import json
-import shutil
 import threading
 import time
 from pathlib import Path
 
-from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import config
-from ..core import integrity
-from ..core.auth import auth, ROLES, ROLE_INFO, PERMISSIONS
-from .jobs import JobManager
-from .paths import PROJECTS, STATIC_DIR
-from .paths import safe_rel as _safe_rel
+from ..core.auth import auth
+from .paths import STATIC_DIR
+from .paths import projects_dir
 from .deps import client_token as _client_token  # noqa: E402
-from .paths import proj_dir as _proj_dir  # noqa: E402
-from .paths import chapter_dir as _chapter_dir  # noqa: E402
-from .state import cancel_all_running as _cancel_all_running  # noqa: E402
-from .deps import current_user as _current_user  # noqa: E402
-from .helpers import EDITABLE  # noqa: E402,F401
-from .helpers import MEM_SECTIONS  # noqa: E402,F401
-from .helpers import build_preview as _build_preview  # noqa: E402
-from .helpers import guess_kind as _guess_kind  # noqa: E402
-from .helpers import key_status as _key_status  # noqa: E402
-from .helpers import chapter_video as _chapter_video  # noqa: E402
-from .helpers import read_json as _read_json  # noqa: E402
-from .helpers import fmt_ts as _fmt_ts  # noqa: E402
-from .helpers import name_quote  # noqa: E402,F401
-from .state import manager
 
 app = FastAPI(title="漫剧工厂", docs_url="/api/docs")
 
@@ -570,6 +552,35 @@ app.include_router(assets_router)
 # 静态资源（前端 js/css）
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+# ---------------------------------------------------------------- 兼容导出
+# 重构（2026-12-05）后，很多名字已经搬到 web/paths.py、web/state.py、
+# web/helpers.py、web/routers/。但 tests 与外部脚本仍按 `server.X`
+# 访问它们（conftest 还会 monkeypatch server.PROJECTS 做数据隔离），
+# 所以这里显式再导出一次。
+#
+# 为什么用赋值而不是 import：
+#   单纯 import 进来的名字在本文件内没被使用，`ruff --fix` 会当
+#   未使用导入删掉（这次就是这么丢的，26 个用例 fixture 直接报错）。
+#   显式赋值是产生值的语句，ruff 不会动，也把「这是对外承诺的兼容接口」
+#   这个意图写清楚了。
+from . import helpers as _compat_helpers  # noqa: E402
+
+from .deps import current_user as _compat_current_user
+
+PROJECTS = projects_dir()
+_current_user = _compat_current_user
+MEM_SECTIONS = _compat_helpers.MEM_SECTIONS
+EDITABLE = _compat_helpers.EDITABLE
+KEY_STATUS = _compat_helpers.KEY_STATUS
+_fmt_ts = _compat_helpers.fmt_ts
+name_quote = _compat_helpers.name_quote
+_guess_kind = _compat_helpers.guess_kind
+_key_status = _compat_helpers.key_status
+_build_preview = _compat_helpers.build_preview
+_chapter_video = _compat_helpers.chapter_video
+_read_json = _compat_helpers.read_json
 
 
 def serve(host="127.0.0.1", port=8501):
