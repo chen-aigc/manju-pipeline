@@ -75,6 +75,7 @@ def fix_secure_file_priv():
 
 
 def main():
+    """走 --skip-grant-tables + --shared-memory 给 root/manju 设密码，并补建 root@127.0.0.1（原来只有 localhost，TCP 连不上）。"""
     fix_secure_file_priv()
 
     root_pw = ROOT_PW_FILE.read_text(encoding="utf-8").strip() if ROOT_PW_FILE.exists() else ""

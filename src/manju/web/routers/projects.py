@@ -32,6 +32,11 @@ router = APIRouter()
 
 @router.get("/api/projects")
 def list_projects():
+    """项目列表（带封面、集数、最近更新时间）。
+
+为什么这里自己扫目录而不是查索引文件：
+项目是「用户手工建的目录」，没有登记表；扫一遍 projects/ 最可靠，
+代价是每次都要 stat 一遍 —— 项目数量在几十个量级，可接受。"""
     out = []
     if not projects_dir().exists():
         return out
@@ -94,6 +99,10 @@ def list_projects():
 
 @router.get("/api/projects/{name}")
 def project_detail(name):
+    """单个项目的详情（各集状态汇总）。
+
+读的是每集 state.json 的 ok/stage/progress，缺文件就按「未开始」算，
+不因为某一集坏了让整个项目页打不开。"""
     d = _proj_dir(name)
     mem = _read_json(d / "memory.json", {}) or {}
     return {
@@ -105,6 +114,10 @@ def project_detail(name):
 
 @router.get("/api/projects/{name}/{chapter}")
 def chapter_detail(name, chapter):
+    """单集详情：state / cost / 镜头列表 / 成片地址。
+
+这是界面点击次数最多的接口，所以把所有要展示的东西一次拼好返回，
+避免前端连发 5 个请求（首屏慢，也更容易撞限流）。"""
     d = _chapter_dir(name, chapter)
     num = int(chapter)
     script = _read_json(d / "script.json", {}) or {}
@@ -229,6 +242,10 @@ def delete_project(name, confirm: str = ""):
 
 @router.delete("/api/projects/{name}/{chapter}")
 def delete_chapter(name, chapter, confirm: str = ""):
+    """删除某一集（软删除，进回收站）。
+
+为什么不直接删：删错了能还原 —— 一集重跑要 30 分钟 + ¥93，
+而回收站多占的磁盘清理一次就回来了。"""
     d = _chapter_dir(name, chapter)
     num = int(chapter)
     if confirm != str(num):
@@ -246,6 +263,10 @@ def delete_chapter(name, chapter, confirm: str = ""):
 
 @router.post("/api/projects/{name}/rename")
 def rename_project(name, payload: dict = Body(...)):
+    """重命名项目目录（连带更新内部引用）。
+
+必须同时改 state.json 里的 project 字段和 cost 记录里的 project，
+否则历史账本会指向一个不存在的项目名，报表里对不上。"""
     new = (payload.get("to") or "").strip()
     if not new:
         raise HTTPException(400, "缺少新名字")
@@ -368,6 +389,10 @@ async def upload_manual(name, chapter, kind: str = "image",
 
 @router.get("/api/projects/{name}/{chapter}/logs")
 def chapter_logs(name, chapter, limit: int = 300, status: str = ""):
+    """这一集的运行日志（tail 最后 N 行）。
+
+为什么后端读而不是让前端直接拿文件：日志在服务器数据目录里，
+前端拿不到；而且大文件直接返回会拖死浏览器，这里做截断。"""
     d = _chapter_dir(name, chapter)
     path = d / "logs" / "events.jsonl"
     events = []
