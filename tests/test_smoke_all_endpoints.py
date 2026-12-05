@@ -76,12 +76,20 @@ def smoke_client(tmp_path, monkeypatch):
 
 
 def _get_routes(server):
-    """收集所有 GET 路由。"""
+    """收集所有 GET 路由。
+
+    为什么用 openapi() 而不是遍历 app.routes：
+        新版 FastAPI 的 include_router 是懒展开的 ——
+        app.routes 里存的是占位对象，遍历不到拆进 routers/ 的路由。
+        重构第 5 步之后就出现过「只测到 44 个接口」的假报警。
+        openapi() 是展开后的全量，且与 FastAPI 版本无关。
+    """
     out = []
-    for r in server.app.routes:
-        methods = getattr(r, "methods", set()) or set()
-        path = getattr(r, "path", "")
-        if "GET" not in methods or not path.startswith("/api"):
+    spec = server.app.openapi()
+    for path, ops in spec["paths"].items():
+        if "get" not in ops:
+            continue
+        if not path.startswith("/api"):
             continue
         if any(d in path for d in DANGEROUS):
             continue

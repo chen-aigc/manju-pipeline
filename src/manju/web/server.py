@@ -34,6 +34,9 @@ from .jobs import JobManager
 from .paths import PROJECTS, STATIC_DIR
 from .paths import safe_rel as _safe_rel
 from .deps import client_token as _client_token  # noqa: E402
+from .paths import proj_dir as _proj_dir  # noqa: E402
+from .paths import chapter_dir as _chapter_dir  # noqa: E402
+from .state import cancel_all_running as _cancel_all_running  # noqa: E402
 from .state import manager
 
 app = FastAPI(title="漫剧工厂", docs_url="/api/docs")
@@ -447,58 +450,7 @@ async def auth_middleware(request: Request, call_next):
 # ---------------------------------------------------------------- 登录 / 用户管理
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ---------------------------------------------------------------- 用户管理（仅 admin）
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# ---------------------------------------------------------------- 工具
-def _proj_dir(name):
-    p = PROJECTS / name
-    if not p.exists():
-        raise HTTPException(404, f"项目不存在：{name}")
-    return p
-
-
-def _chapter_dir(name, chapter):
-    try:
-        num = int(chapter)
-    except (TypeError, ValueError):
-        raise HTTPException(404, f"不是有效的集数：{chapter}")
-    d = _proj_dir(name) / (f"chapter_{num:03d}")
-    if not d.exists():
-        raise HTTPException(404, f"第 {chapter} 集不存在")
-    return d
 
 
 # 成片可能被导出成各种名字。按优先级从「标准名」到「语义化名」依次找。
@@ -545,13 +497,11 @@ def _chapter_video(d, name, num):
     return None
 
 
-
 def _read_json(path, default=None):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
         return default
-
 
 
 @app.post("/api/health/fix")
@@ -1681,40 +1631,6 @@ def trash_clear(confirm_token: str = ""):
     return {"ok": True, **result}
 
 
-# ---------------------------------------------------------------- 回滚辅助
-def _cancel_all_running(wait_seconds=30):
-    """取消所有运行中的任务，等它们停下来。
-
-    Returns:
-        (ok, msg, cancelled_ids)
-    """
-    from ..core.runtime import runtime
-
-    ids = runtime.running_jobs()
-    if not ids:
-        return True, "没有运行中的任务", []
-
-    cancelled = []
-    for jid in ids:
-        try:
-            ok, msg = manager.cancel(jid)
-            if ok:
-                cancelled.append(jid)
-        except Exception as exc:  # noqa: BLE001
-            print(f"[回滚] 取消 {jid} 失败：{exc!r}")
-
-    # 等它们真的停下来
-    deadline = time.time() + wait_seconds
-    while time.time() < deadline:
-        if not runtime.is_busy():
-            return True, f"已取消 {len(cancelled)} 个任务", cancelled
-        time.sleep(0.5)
-
-    # 超时了
-    still = runtime.running_jobs()
-    return False, f"取消超时，仍有 {len(still)} 个任务在跑", cancelled
-
-
 # ---------------------------------------------------------------- 回滚预检查
 @app.post("/api/rollback/check")
 def rollback_check(payload: dict = Body(...)):
@@ -2192,275 +2108,6 @@ def gpu_task_usage(job_id):
     if usage is None:
         return {"active": False, "job_id": job_id}
     return {"active": True, "job_id": job_id, **usage}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-@app.get("/api/versions/{name}/{chapter}")
-def versions_overview(name, chapter):
-    """版本总览：剧本版本、镜头变体、快照。"""
-    from ..core.versioning import VersionManager
-
-    proj = _proj_dir(name)
-    vm = VersionManager(proj, chapter=int(chapter))
-    return vm.overview()
-
-
-@app.get("/api/versions/{name}/{chapter}/script")
-def versions_script(name, chapter):
-    """剧本版本列表。"""
-    from ..core.versioning import VersionManager
-
-    vm = VersionManager(_proj_dir(name), chapter=int(chapter))
-    return {"versions": vm.list_script_versions()}
-
-
-@app.post("/api/versions/{name}/{chapter}/script/archive")
-def versions_script_archive(name, chapter, payload: dict = Body(default={})):
-    """手动归档当前剧本。"""
-    from ..core.versioning import VersionManager
-
-    vm = VersionManager(_proj_dir(name), chapter=int(chapter))
-    meta = vm.archive_script(
-        reason=payload.get("reason") or "手动归档",
-        source=payload.get("source") or "")
-    if not meta:
-        raise HTTPException(404, "剧本文件不存在")
-    return {"ok": True, "version": meta}
-
-
-@app.get("/api/versions/{name}/{chapter}/script/{version_id}")
-def versions_script_read(name, chapter, version_id):
-    """读某个版本的剧本内容。"""
-    from ..core.versioning import VersionManager
-
-    vm = VersionManager(_proj_dir(name), chapter=int(chapter))
-    fv = vm.file_versions("script.json")
-    content = fv.read(version_id)
-    if content is None:
-        raise HTTPException(404, "版本不存在")
-    return {"version": version_id, "content": content}
-
-
-@app.get("/api/versions/{name}/{chapter}/script/{va}/diff/{vb}")
-def versions_script_diff(name, chapter, va, vb):
-    """两个版本的差异。"""
-    from ..core.versioning import VersionManager
-
-    vm = VersionManager(_proj_dir(name), chapter=int(chapter))
-    fv = vm.file_versions("script.json")
-    return {"diff": fv.diff(va, vb)}
-
-
-@app.post("/api/versions/{name}/{chapter}/script/{version_id}/rollback")
-def versions_script_rollback(name, chapter, version_id, payload: dict = Body(default={})):
-    """回滚剧本到某版本（需要确认 token）。"""
-    from ..core.versioning import VersionManager
-    from ..core.danger import danger
-
-    # 回滚前置判断
-    from ..core.rollback_guard import guard
-    from ..core.rollback_policy import policy as rpolicy
-    ch_dir = _chapter_dir(name, chapter)
-
-    # 允许请求里临时指定策略
-    pol = (payload or {}).get("policy") or rpolicy.get("script")
-    chk = guard.script(ch_dir, version_id, policy=pol)
-
-    if not chk.ok:
-        raise HTTPException(409, {
-            "detail": "回滚被拒绝",
-            "blockers": chk.blockers,
-            "info": chk.info,
-            "policy": pol,
-            "hint": "可用策略：wait（排队）/ cancel（先取消）/ force（强制）",
-        })
-    if chk.skip:
-        return {"ok": True, "skipped": True,
-                "msg": chk.skip_reason, "check": chk.to_dict()}
-
-    # 按策略处理运行中的任务
-    if chk.job_running:
-        if pol == "cancel":
-            ok, msg, cancelled = _cancel_all_running()
-            if not ok:
-                raise HTTPException(409, {
-                    "detail": f"取消任务失败：{msg}",
-                    "cancelled": cancelled,
-                })
-            chk.info["cancelled_jobs"] = cancelled
-        elif pol == "wait":
-            from ..core.rollback_policy import policy as rp
-
-            def _do_rollback():
-                vm2 = VersionManager(_proj_dir(name), chapter=int(chapter))
-                return vm2.rollback_script(version_id)
-
-            qid = rp.enqueue("script.rollback",
-                             {"project": name, "version": version_id},
-                             _do_rollback,
-                             user=(payload or {}).get("user") or "")
-            return {"ok": True, "queued": True, "queue_id": qid,
-                    "msg": "已排队，等任务完成后自动回滚",
-                    "check": chk.to_dict()}
-        # force：直接继续
-
-    params = {"project": name, "version": version_id}
-    tok = (payload or {}).get("confirm_token") or ""
-    ok, info = danger.consume(tok, params)
-    if not ok:
-        raise HTTPException(403, f"需要确认：{info}")
-
-    vm = VersionManager(_proj_dir(name), chapter=int(chapter))
-    ok, msg = vm.rollback_script(version_id)
-    if not ok:
-        raise HTTPException(400, msg)
-    danger.notify("script.rollback", params, {"msg": msg})
-    danger.log("script.rollback", params, {"msg": msg})
-    return {"ok": True, "msg": msg, "check": chk.to_dict()}
-
-
-@app.get("/api/versions/{name}/{chapter}/shots/{shot_id}")
-def versions_shot(name, chapter, shot_id, kind: str = "image"):
-    """某镜头的所有版本。"""
-    from ..core.versioning import VersionManager
-
-    vm = VersionManager(_proj_dir(name), chapter=int(chapter))
-    sv = vm.shot_versions(kind)
-    return {
-        "shot_id": shot_id,
-        "kind": kind,
-        "versions": sv.list(shot_id),
-        "chosen": sv.chosen(shot_id),
-    }
-
-
-@app.post("/api/versions/{name}/{chapter}/shots/{shot_id}/choose")
-def versions_shot_choose(name, chapter, shot_id, payload: dict = Body(...)):
-    """选用某版本（需要确认 token）。"""
-    from ..core.versioning import VersionManager
-    from ..core.danger import danger
-
-    ver = (payload.get("version") or "").strip()
-    kind = payload.get("kind") or "image"
-    if not ver:
-        raise HTTPException(400, "缺少 version")
-
-    params = {"project": name, "chapter": int(chapter),
-              "shot": shot_id, "version": ver, "kind": kind}
-    tok = payload.get("confirm_token") or ""
-    ok, info = danger.consume(tok, params)
-    if not ok:
-        raise HTTPException(403, f"需要确认：{info}")
-
-    vm = VersionManager(_proj_dir(name), chapter=int(chapter))
-    ok, msg = vm.choose_shot_version(shot_id, ver, kind=kind)
-    if not ok:
-        raise HTTPException(400, msg)
-
-    try:
-        danger.notify("asset.choose", params, {"msg": msg})
-        danger.log("asset.choose", params, {"msg": msg})
-    except Exception:  # noqa: BLE001
-        pass
-    return {"ok": True, "msg": msg}
-
-
-@app.get("/api/snapshots/{name}")
-def snapshots_list(name):
-    """项目快照列表。"""
-    from ..core.versioning import ProjectSnapshots
-
-    ps = ProjectSnapshots(_proj_dir(name))
-    return {"snapshots": ps.list()}
-
-
-@app.post("/api/snapshots/{name}")
-def snapshots_create(name, payload: dict = Body(default={})):
-    """创建快照。"""
-    from ..core.versioning import VersionManager
-
-    chapter = int(payload.get("chapter") or 1)
-    vm = VersionManager(_proj_dir(name), chapter=chapter)
-    ok, result = vm.create_snapshot(
-        name=payload.get("name") or "",
-        note=payload.get("note") or "")
-    if not ok:
-        raise HTTPException(400, result)
-    return {"ok": True, "manifest": result}
-
-
-@app.post("/api/snapshots/{name}/{snapshot_dir}/restore")
-def snapshots_restore(name, snapshot_dir, payload: dict = Body(default={})):
-    """从快照还原（需要确认 token）。"""
-    from ..core.versioning import ProjectSnapshots
-    from ..core.danger import danger
-
-    # 还原前置判断
-    from ..core.rollback_guard import guard
-
-    ps = ProjectSnapshots(_proj_dir(name))
-    manifest = ps.get(snapshot_dir)
-    # 这个接口的路径里没有 {chapter}，chapter 只能从请求体里拿。
-    # 之前这里直接用了一个不存在的 chapter 变量，一调就 NameError → 500。
-    chapter = (payload or {}).get("chapter")
-    ch_dir = _chapter_dir(name, chapter) if isinstance(chapter, int) else None
-    if ch_dir is None:
-        ch_dir = _proj_dir(name) / "chapter_001"
-    chk = guard.snapshot(manifest, ch_dir)
-
-    if not chk.ok:
-        raise HTTPException(409, {
-            "detail": "还原被拒绝",
-            "blockers": chk.blockers,
-            "info": chk.info,
-        })
-
-    params = {"project": name, "dir": snapshot_dir}
-    tok = (payload or {}).get("confirm_token") or ""
-    ok, info = danger.consume(tok, params)
-    if not ok:
-        raise HTTPException(403, f"需要确认：{info}")
-
-    ok, msg = ps.restore(snapshot_dir)
-    if not ok:
-        raise HTTPException(400, msg)
-    danger.notify("snapshot.restore", params, {"msg": msg})
-    danger.log("snapshot.restore", params, {"msg": msg})
-    return {"ok": True, "msg": msg, "check": chk.to_dict()}
-
-
-@app.delete("/api/snapshots/{name}/{snapshot_dir}")
-def snapshots_delete(name, snapshot_dir, confirm_token: str = ""):
-    """删除快照（需要确认 token）。"""
-    from ..core.versioning import ProjectSnapshots
-    from ..core.danger import danger
-
-    params = {"project": name, "dir": snapshot_dir}
-    ok, info = danger.consume(confirm_token, params)
-    if not ok:
-        raise HTTPException(403, f"需要确认：{info}")
-
-    ps = ProjectSnapshots(_proj_dir(name))
-    ok, msg = ps.delete(snapshot_dir)
-    if not ok:
-        raise HTTPException(400, msg)
-    danger.notify("snapshot.delete", params, {"msg": msg})
-    danger.log("snapshot.delete", params, {"msg": msg})
-    return {"ok": True, "msg": msg}
 
 
 @app.post("/api/jobs/{job_id}/priority")
@@ -3294,12 +2941,6 @@ def chapter_audit_read(name, chapter):
     return {"exists": True, "path": str(rp), **data}
 
 
-
-
-
-
-
-
 @app.get("/api/radio/schema")
 def radio_schema():
     """电台稿的 schema（给前端表单用）。"""
@@ -3863,12 +3504,6 @@ def download_pack(project: str, chapter: int):
                         filename=z.name)
 
 
-
-
-
-
-
-
 @app.get("/api/style")
 def get_style():
     """当前画风 + 可用预设。"""
@@ -3991,8 +3626,6 @@ def list_backups():
     }
 
 
-
-
 # ---- 兼容别名：缩略图函数已搬到 routers/media.py，
 #      但 tests 与外部脚本还在用 server._thumb_for，保留转发。
 from .routers.media import _thumb_for  # noqa: E402,F401
@@ -4016,6 +3649,10 @@ app.include_router(auth_router)
 # ---- 路由：账本与告警
 from .routers.ledger import router as ledger_router  # noqa: E402
 app.include_router(ledger_router)
+
+# ---- 路由：版本与快照
+from .routers.versions import router as versions_router  # noqa: E402
+app.include_router(versions_router)
 
 
 # 静态资源（前端 js/css）
