@@ -33,6 +33,7 @@ from ..core.auth import auth, ROLES, ROLE_INFO, PERMISSIONS
 from .jobs import JobManager
 from .paths import PROJECTS, STATIC_DIR
 from .paths import safe_rel as _safe_rel
+from .deps import client_token as _client_token  # noqa: E402
 from .state import manager
 
 app = FastAPI(title="漫剧工厂", docs_url="/api/docs")
@@ -122,14 +123,6 @@ def _current_user(request) -> str:
     except Exception:  # noqa: BLE001
         pass
     return ""
-
-
-def _client_token(request):
-    """从请求里取 token（header 优先，其次 query）。"""
-    h = request.headers.get("authorization") or ""
-    if h.lower().startswith("bearer "):
-        return h[7:].strip()
-    return request.query_params.get("_token") or ""
 
 
 def _perm_for(method, path):
@@ -452,127 +445,40 @@ async def auth_middleware(request: Request, call_next):
 
 
 # ---------------------------------------------------------------- 登录 / 用户管理
-@app.get("/api/auth/status")
-def auth_status():
-    """鉴权状态（不需要登录）。"""
-    return {
-        "enabled": auth.enabled(),
-        "roles": [{"name": r, "desc": ROLE_INFO.get(r, "")} for r in ROLES],
-        "has_users": len(auth.list_users()) > 0,
-    }
 
 
-@app.post("/api/auth/login")
-def auth_login(payload: dict = Body(...)):
-    """登录，返回 token。"""
-    name = (payload.get("username") or "").strip()
-    pw = payload.get("password") or ""
-    tok, info = auth.login(name, pw)
-    if not tok:
-        raise HTTPException(401, info)
-    return {"ok": True, "token": tok, "user": info}
 
 
-@app.get("/api/auth/me")
-def auth_me(request: Request):
-    """当前用户信息。"""
-    return getattr(request.state, "user", None) or {"role": "admin"}
 
 
-@app.post("/api/auth/logout")
-def auth_logout(request: Request):
-    """登出。"""
-    tok = _client_token(request)
-    auth.logout(tok)
-    return {"ok": True}
 
 
-@app.post("/api/auth/password")
-def auth_change_password(request: Request, payload: dict = Body(...)):
-    """改自己的密码。"""
-    user = getattr(request.state, "user", None) or {}
-    name = user.get("name")
-    if not name:
-        raise HTTPException(401, "未登录")
-    ok, msg = auth.set_password(name, payload.get("new_password") or "")
-    if not ok:
-        raise HTTPException(400, msg)
-    return {"ok": True, "msg": msg, "need_relogin": True}
+
+
+
+
+
 
 
 # ---------------------------------------------------------------- 用户管理（仅 admin）
-@app.get("/api/users")
-def users_list():
-    return {"users": auth.list_users()}
 
 
-@app.post("/api/users")
-def users_create(payload: dict = Body(...)):
-    ok, msg = auth.add_user(
-        payload.get("username") or "",
-        payload.get("password") or "",
-        payload.get("role") or "viewer",
-        payload.get("display") or "",
-        bool(payload.get("must_change")),
-    )
-    if not ok:
-        raise HTTPException(400, msg)
-    return {"ok": True, "msg": msg}
 
 
-@app.patch("/api/users/{name}")
-def users_update(name, payload: dict = Body(...)):
-    ok, msg = auth.update_user(
-        name,
-        role=payload.get("role"),
-        display=payload.get("display"),
-        disabled=payload.get("disabled"),
-        must_change=payload.get("must_change"),
-    )
-    if not ok:
-        raise HTTPException(400, msg)
-    return {"ok": True, "msg": msg}
 
 
-@app.delete("/api/users/{name}")
-def users_delete(name, confirm_token: str = ""):
-    """删除用户（需要确认 token）。"""
-    from ..core.danger import danger
-
-    ok, info = danger.consume(confirm_token, {"name": name})
-    if not ok:
-        raise HTTPException(403, f"需要确认：{info}")
-
-    ok, msg = auth.delete_user(name)
-    if not ok:
-        raise HTTPException(400, msg)
-    danger.notify("user.delete", {"name": name}, {"msg": msg})
-    danger.log("user.delete", {"name": name}, {"msg": msg})
-    return {"ok": True, "msg": msg}
 
 
-@app.post("/api/users/{name}/password")
-def users_set_password(name, payload: dict = Body(...)):
-    ok, msg = auth.set_password(name, payload.get("new_password") or "")
-    if not ok:
-        raise HTTPException(400, msg)
-    return {"ok": True, "msg": msg}
 
 
-@app.get("/api/auth/permissions")
-def auth_permissions():
-    """权限矩阵（给界面显示）。"""
-    return {
-        "roles": [{"name": r, "desc": ROLE_INFO.get(r, "")} for r in ROLES],
-        "matrix": {p: list(roles) for p, roles in PERMISSIONS.items()},
-    }
 
 
-@app.post("/api/auth/enabled")
-def auth_set_enabled(payload: dict = Body(...)):
-    """开关鉴权（仅 admin）。本地单机可关。"""
-    on = bool(payload.get("enabled"))
-    return {"ok": True, "enabled": auth.set_enabled(on)}
+
+
+
+
+
+
 
 
 
@@ -4438,6 +4344,10 @@ app.include_router(media_router)
 # ---- 路由：系统类（健康 / 插件 / 能力）
 from .routers.system import router as system_router  # noqa: E402
 app.include_router(system_router)
+
+# ---- 路由：鉴权与用户管理
+from .routers.auth import router as auth_router  # noqa: E402
+app.include_router(auth_router)
 
 
 # 静态资源（前端 js/css）
