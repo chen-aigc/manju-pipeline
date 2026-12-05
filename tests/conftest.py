@@ -146,3 +146,20 @@ def _isolate_alerts(tmp_path, monkeypatch):
     monkeypatch.setattr(alerting, "alerts", mgr)
     yield mgr
     # 临时文件随 tmp_path 自动删除，这里不用收尾
+
+@pytest.fixture(autouse=True)
+def _disable_mysql_mirror(monkeypatch):
+    """测试期间强制关掉 MySQL 镜像。
+
+    为什么必须加（2026-12-06）：
+        本机 .env 里 USAGE_MYSQL=1（这台是汇总中心），
+        而 pytest 只把 SQLite 指到临时目录 —— 镜像仍然连真实 MySQL，
+        跑一次测试就往总账里灌了 107 条假数据。
+        这里显式关掉，保证测试永远只碰临时 SQLite。
+    """
+    from manju import config
+    from manju.core import usage_db
+
+    monkeypatch.setattr(config, "USAGE_MYSQL", False, raising=False)
+    monkeypatch.setattr(usage_db, "_MYSQL_CONN", None, raising=False)
+    monkeypatch.setattr(usage_db, "_MYSQL_FAILED", False, raising=False)

@@ -67,6 +67,7 @@ def health(fresh: int = 0):
     out["llm"] = bool(config.LLM_API_KEY)
     out["running"] = manager._running
     out["jobs"] = len(manager.jobs)
+    out["usage_mysql"] = _usage_mysql_status()
 
     # 磁盘占用（走缓存，全盘 rglob 不做第二次）
     disk = {}
@@ -145,3 +146,12 @@ def capabilities():
             "note": pradio["note"],
         },
     }
+
+
+def _usage_mysql_status():
+    """MySQL 汇总镜像状态（没开镜像就只回 enabled: False）。"""
+    try:
+        from ...core import usage_db
+        return usage_db.mysql_health()
+    except Exception:  # noqa: BLE001
+        return {"enabled": False}

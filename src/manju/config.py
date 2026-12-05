@@ -609,6 +609,26 @@ SPEND_REPORT_URL = env("SPEND_REPORT_URL", "")
 SPEND_NODE_NAME = env("SPEND_NODE_NAME", "")
 SPEND_REPORT_KEY = env("SPEND_REPORT_KEY", "")
 
+# ---------------- MySQL 镜像（多机汇总中心用）----------------
+# 默认关闭：单机用 SQLite 就够。
+# 打开后本地照常写 SQLite，同时把每一笔账镜像到 MySQL，
+# 方便多台机器汇总后用 SQL 做分析（BI / 报表 / 跨机器对账）。
+#
+#   USAGE_MYSQL       1 = 开启镜像
+#   USAGE_MYSQL_HOST  中心机器地址（本机就是 127.0.0.1）
+#   USAGE_MYSQL_PORT  默认 3306
+#   USAGE_MYSQL_USER  建议用只给 SELECT/INSERT/UPDATE 的账号，别用 root
+#   USAGE_MYSQL_PASSWORD
+#   USAGE_MYSQL_DB    默认 manju
+#
+# 镜像失败只打日志，不影响记账（和上报线程同样的容错策略）。
+USAGE_MYSQL = env("USAGE_MYSQL", "0") == "1"
+USAGE_MYSQL_HOST = env("USAGE_MYSQL_HOST", "127.0.0.1")
+USAGE_MYSQL_PORT = int(env("USAGE_MYSQL_PORT", "3306"))
+USAGE_MYSQL_USER = env("USAGE_MYSQL_USER", "manju")
+USAGE_MYSQL_PASSWORD = env("USAGE_MYSQL_PASSWORD", "")
+USAGE_MYSQL_DB = env("USAGE_MYSQL_DB", "manju")
+
 # ---------------- 记忆 ----------------
 MEMORY_MAX_CHARS = int(env("MEMORY_MAX_CHARS", "1200"))
 MEMORY_CORRUPT_POLICY = env("MEMORY_CORRUPT_POLICY", "degrade")
