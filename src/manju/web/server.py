@@ -31,9 +31,8 @@ from .. import config
 from ..core import integrity
 from ..core.auth import auth, ROLES, ROLE_INFO, PERMISSIONS
 from .jobs import JobManager
-
-STATIC_DIR = Path(__file__).parent / "static"
-PROJECTS = Path(config.PROJECTS_DIR)
+from .paths import PROJECTS, STATIC_DIR
+from .paths import safe_rel as _safe_rel
 
 app = FastAPI(title="漫剧工厂", docs_url="/api/docs")
 manager = JobManager(PROJECTS)
@@ -648,32 +647,7 @@ def _read_json(path, default=None):
         return default
 
 
-def _safe_rel(path):
-    """确保请求的文件在项目目录内。"""
-    p = (PROJECTS / path).resolve()
-    if PROJECTS.resolve() not in p.parents and p != PROJECTS.resolve():
-        raise HTTPException(403, "越权访问")
-    return p
-
-
 # ---------------------------------------------------------------- 页面
-@app.get("/", response_class=HTMLResponse)
-def index():
-    """首页。
-
-    优先新前端（static/app/index.html），没有再退回旧版
-    （static/legacy/index.html）。旧版是按单文件写的，保留它是为了
-    万一新版某个页面出问题，还能对照着用。
-    """
-    for rel in ("app/index.html", "legacy/index.html", "index.html"):
-        p = STATIC_DIR / rel
-        if p.exists():
-            return HTMLResponse(p.read_text(encoding="utf-8"))
-    return HTMLResponse(
-        "<h1>前端未安装</h1><p>缺少 static/app/index.html</p>",
-        status_code=500)
-
-
 _HEALTH_CACHE = {"ts": 0.0, "data": None}
 _HEALTH_TTL = 8.0          # 秒，别每次都探 ComfyUI
 
@@ -4564,59 +4538,16 @@ def list_backups():
     }
 
 
-# ---------------------------------------------------------------- 媒体
-THUMB_CACHE = PROJECTS.parent / ".cache" / "thumbs"
-THUMB_WIDTH = 320
-THUMB_QUALITY = 78
 
 
-def _thumb_for(src: Path):
-    """按需生成缩略图并缓存。返回缩略图路径，失败则回原图。"""
-    try:
-        from PIL import Image
-        st = src.stat()
-        key = f"{src.stem}_{int(st.st_mtime)}_{THUMB_WIDTH}.jpg"
-        # 目录层级也带上，避免不同项目同名冲突
-        sub = src.parent.parent.name + "_" + src.parent.name
-        dst = THUMB_CACHE / sub / key
-        if dst.exists() and dst.stat().st_size > 512:
-            return dst
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        with Image.open(src) as im:
-            im = im.convert("RGB")
-            w, h = im.size
-            nh = max(1, int(h * THUMB_WIDTH / w))
-            im = im.resize((THUMB_WIDTH, nh), Image.LANCZOS)
-            tmp = dst.with_suffix(".tmp.jpg")
-            im.save(tmp, "JPEG", quality=THUMB_QUALITY, optimize=True)
-            tmp.replace(dst)
-        return dst
-    except Exception:  # noqa: BLE001
-        return src
+# ---- 兼容别名：缩略图函数已搬到 routers/media.py，
+#      但 tests 与外部脚本还在用 server._thumb_for，保留转发。
+from .routers.media import _thumb_for  # noqa: E402,F401
 
 
-@app.get("/thumb/{path:path}")
-def media_thumb(path: str):
-    """缩略图。界面列表用这个，别直接拉 2MB 原图。"""
-    src = (PROJECTS / path).resolve()
-    try:
-        src.relative_to(PROJECTS.resolve())
-    except ValueError:
-        raise HTTPException(403, "越界路径")
-    if not src.is_file():
-        raise HTTPException(404, "文件不存在")
-
-    dst = _thumb_for(src)
-    return FileResponse(str(dst), media_type="image/jpeg",
-                        headers={"Cache-Control": "public, max-age=86400"})
-
-
-@app.get("/media/{path:path}")
-def media(path: str):
-    p = _safe_rel(path)
-    if not p.exists() or not p.is_file():
-        raise HTTPException(404, "文件不存在")
-    return FileResponse(str(p))     # Starlette 自动支持 Range
+# ---- 路由：媒体类（首页 / 缩略图 / 媒体文件）
+from .routers.media import router as media_router  # noqa: E402
+app.include_router(media_router)
 
 
 # 静态资源（前端 js/css）
