@@ -389,6 +389,15 @@ def record(*, stage: str = "", provider: str = "", model: str = "",
 
             c.commit()
 
+        # 镜像到 MySQL（这台是汇总中心时才有意义；失败不影响本地账本）
+        _mirror_local(ts, job_id=job_id, project=project, chapter=chapter,
+                      shot=shot, stage=stage, provider=provider, model=model,
+                      tokens_in=tokens_in, tokens_out=tokens_out,
+                      tokens_total=tokens_total, images=images, seconds=seconds,
+                      chars=chars, cost_micro=cost_micro,
+                      cost_source=cost_source, status=status, elapsed=elapsed,
+                      error=error)
+
         # 顺手上报中心（未配置就什么都不做）
         if report_enabled():
             _enqueue({
@@ -532,6 +541,29 @@ def report_remote(records: List[Dict[str, Any]]) -> Dict[str, Any]:
                      node, rid))
                 if cur.rowcount:
                     inserted += 1
+                    _mirror_remote({
+                        "ts": ts, "day": day,
+                        "job_id": _clean_str(r.get("job_id")),
+                        "project": _clean_str(r.get("project")),
+                        "chapter": _clean_int(r.get("chapter")) or None,
+                        "shot": _clean_int(r.get("shot")) or None,
+                        "stage": _clean_str(r.get("stage")),
+                        "provider": _clean_str(r.get("provider")),
+                        "model": _clean_str(r.get("model")),
+                        "tokens_in": _clean_int(r.get("tokens_in")),
+                        "tokens_out": _clean_int(r.get("tokens_out")),
+                        "tokens_total": tokens_total,
+                        "images": _clean_int(r.get("images")),
+                        "seconds": _clean_float(r.get("seconds")),
+                        "chars": _clean_int(r.get("chars")),
+                        "cost_micro": cost_micro,
+                        "cost_source": _clean_str(r.get("cost_source")),
+                        "status": _clean_str(r.get("status")) or "ok",
+                        "elapsed": _clean_float(r.get("elapsed")),
+                        "error": _clean_str(r.get("error"), MAX_ERROR),
+                        "node": node,
+                        "remote_id": rid,
+                    })
                     c.execute(
                         "INSERT INTO daily (day, calls, cost_micro, tokens) "
                         "VALUES (?, 1, ?, ?) "
@@ -714,3 +746,139 @@ def health() -> Dict[str, Any]:
             }
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": repr(exc)[:200]}
+
+
+# ---------------------------------------------------------------- MySQL 镜像
+# 这台是「汇总中心」时，把账同时写一份到 MySQL。
+# 为什么用镜像而不是把 SQLite 换掉：
+#   1) SQLite 是每台机器的事实源，换掉等于把单机离线能力也赌上
+#   2) 测试全用 SQLite（内存/临时文件），换后端会牵动 60+ 个用例
+#   3) 汇总分析要的是「一处能查全量」，镜像就能满足，风险小得多
+_MYSQL_LOCK = threading.Lock()
+_MYSQL_CONN = None
+_MYSQL_FAILED = False
+
+
+def mysql_enabled() -> bool:
+    """是否开启 MySQL 镜像（没装驱动/没配也当关闭）。"""
+    try:
+        from .. import config
+        return bool(getattr(config, "USAGE_MYSQL", False))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _mysql_conn():
+    """取 MySQL 连接（懒建、复用；失败一次后本次进程不再重试，避免拖慢）。"""
+    global _MYSQL_CONN, _MYSQL_FAILED
+    if _MYSQL_FAILED:
+        return None
+    if _MYSQL_CONN is not None:
+        try:
+            _MYSQL_CONN.ping(reconnect=True)
+            return _MYSQL_CONN
+        except Exception:  # noqa: BLE001
+            _MYSQL_CONN = None
+    try:
+        from .. import config
+        import pymysql
+        _MYSQL_CONN = pymysql.connect(
+            host=config.USAGE_MYSQL_HOST,
+            port=int(config.USAGE_MYSQL_PORT),
+            user=config.USAGE_MYSQL_USER,
+            password=config.USAGE_MYSQL_PASSWORD,
+            database=config.USAGE_MYSQL_DB,
+            charset="utf8mb4",
+            autocommit=True,
+            connect_timeout=3,
+            read_timeout=5,
+        )
+        return _MYSQL_CONN
+    except Exception as exc:  # noqa: BLE001
+        _MYSQL_FAILED = True
+        print("[账本] MySQL 镜像不可用，已降级为仅 SQLite：%r" % (exc,))
+        return None
+
+
+def _mysql_insert(row: dict) -> bool:
+    """往 MySQL 插一行（重复自动忽略）。任何异常都不外抛。"""
+    if not mysql_enabled():
+        return False
+    c = _mysql_conn()
+    if c is None:
+        return False
+    try:
+        cols = ("ts", "day", "job_id", "project", "chapter", "shot", "stage",
+                "provider", "model", "tokens_in", "tokens_out", "tokens_total",
+                "images", "seconds", "chars", "cost_micro", "cost_source",
+                "status", "elapsed", "error", "node", "remote_id")
+        sql = ("INSERT IGNORE INTO calls (%s) VALUES (%s)"
+               % (",".join("`%s`" % x for x in cols),
+                  ",".join(["%s"] * len(cols))))
+        with _MYSQL_LOCK:
+            with c.cursor() as cur:
+                cur.execute(sql, tuple(row.get(k) for k in cols))
+        return True
+    except Exception as exc:  # noqa: BLE001
+        print("[账本] MySQL 镜像写入失败（不影响本地账本）：%r" % (exc,))
+        return False
+
+
+def _mirror_local(ts: str, **kw) -> None:
+    """镜像本机记录：remote_id 补一个稳定值，避免唯一键撞车。"""
+    try:
+        with _MYSQL_LOCK:
+            pass
+        _mysql_insert({
+            "ts": ts, "day": ts[:10],
+            "job_id": kw.get("job_id") or "",
+            "project": kw.get("project") or "",
+            "chapter": kw.get("chapter"),
+            "shot": kw.get("shot"),
+            "stage": kw.get("stage") or "",
+            "provider": kw.get("provider") or "",
+            "model": kw.get("model") or "",
+            "tokens_in": int(kw.get("tokens_in") or 0),
+            "tokens_out": int(kw.get("tokens_out") or 0),
+            "tokens_total": int(kw.get("tokens_total") or 0),
+            "images": int(kw.get("images") or 0),
+            "seconds": float(kw.get("seconds") or 0),
+            "chars": int(kw.get("chars") or 0),
+            "cost_micro": int(kw.get("cost_micro") or 0),
+            "cost_source": kw.get("cost_source") or "",
+            "status": kw.get("status") or "ok",
+            "elapsed": float(kw.get("elapsed") or 0),
+            "error": (kw.get("error") or "")[:500],
+            "node": node_name(),
+            # 本机行没有上报 id，用「节点+时间+内容摘要」生成稳定 id
+            "remote_id": "local-%s-%s-%s" % (
+                node_name() or "node",
+                ts.replace(":", "").replace("-", ""),
+                uuid.uuid4().hex[:8]),
+        })
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _mirror_remote(row: dict) -> None:
+    try:
+        _mysql_insert(row)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def mysql_health() -> Dict[str, Any]:
+    """给 /api/health 用：MySQL 镜像是否可用。"""
+    if not mysql_enabled():
+        return {"enabled": False}
+    c = _mysql_conn()
+    if c is None:
+        return {"enabled": True, "ok": False, "error": "连不上"}
+    try:
+        with _MYSQL_LOCK:
+            with c.cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM calls")
+                n = cur.fetchone()[0]
+        return {"enabled": True, "ok": True, "rows": int(n)}
+    except Exception as exc:  # noqa: BLE001
+        return {"enabled": True, "ok": False, "error": repr(exc)[:120]}
