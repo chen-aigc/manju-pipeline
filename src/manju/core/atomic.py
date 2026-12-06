@@ -33,6 +33,31 @@ def tmp_path(target):
     return target.with_name(f"{target.name}.{token}{TMP_SUFFIX}")
 
 
+def _copy_acl(src, dst) -> None:
+    """把 src 的访问控制列表复制给 dst（Windows 专用，失败不抛）。
+
+    为什么需要（2026-12-06 踩到的）：
+        原子写 = 写 tmp → rename 覆盖。
+        rename 之后目标文件是**新建的**，ACL 按目录继承 ——
+        原来收紧过的权限（比如 .env 只给当前用户读）会被悄悄恢复成宽松继承。
+
+        实际后果：跑一次一键回归（内部会 POST /api/settings 触发 .env 重写），
+        .env 的 ACL 就从「仅当前用户」变回「Authenticated Users 可写」，
+        而里面躺着 MySQL 密码和各平台 API key。属于「改动代码把安全设置弄丢」。
+    """
+    if os.name != "nt":
+        return
+    try:
+        import subprocess
+        ps = ("$ErrorActionPreference='Stop';"
+              "Get-Acl -LiteralPath '%s' | Set-Acl -LiteralPath '%s'"
+              % (str(src), str(dst)))
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                       capture_output=True, timeout=15)
+    except Exception:  # noqa: BLE001
+        pass  # 权限复制失败不该让写入失败
+
+
 def atomic_write_bytes(target, data, verify=None):
     """原子写入字节。
 
@@ -55,6 +80,11 @@ def atomic_write_bytes(target, data, verify=None):
         if not ok:
             tmp.unlink(missing_ok=True)
             raise IOError(f"写入校验失败：{target.name}（{reason}）")
+
+    # 覆盖已有文件时，把原文件的 ACL 复制给临时文件 ——
+    # 否则收紧过的权限（.env 这类敏感文件）会在 rename 后丢失
+    if target.exists():
+        _copy_acl(target, tmp)
 
     tmp.replace(target)
     return target
