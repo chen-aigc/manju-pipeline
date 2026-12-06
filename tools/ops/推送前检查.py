@@ -54,8 +54,10 @@ def check_numbers_quick():
             print("  ✅ %-42s 端点数 = %d" % (name, ops))
 
     # 行数
-    orch_lines = len((ROOT / "src/manju/core/orchestrator.py").read_text(
-        encoding="utf-8").split("\n"))
+    # orchestrator 现在是包（2026-12-06 拆的）：按包内所有 .py 行数之和算
+    _orch_dir = ROOT / "src/manju/core/orchestrator"
+    orch_lines = sum(len(f.read_text(encoding="utf-8").split("\n"))
+                     for f in _orch_dir.glob("*.py"))
     srv_lines = len((ROOT / "src/manju/web/server.py").read_text(
         encoding="utf-8").split("\n"))
     for name, text in [("README.md", readme), ("docs/架构设计.md", arch)]:
