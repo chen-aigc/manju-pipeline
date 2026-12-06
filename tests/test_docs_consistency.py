@@ -43,9 +43,31 @@ def _openapi_counts():
     return len(paths), ops
 
 
+def _orchestrator_lines() -> int:
+    """orchestrator 包内所有 .py 的行数之和。
+
+    为什么要这个口径（2026-12-06）：
+        orchestrator 从单文件拆成了包（base / stages_* / extras），
+        再按「单个文件行数」校验就没对应物了。
+        包总行数才是「这块逻辑有多大」的度量。
+    """
+    base = ROOT / "src/manju/core/orchestrator"
+    return sum(len(p.read_text(encoding="utf-8").split("\n"))
+               for p in base.glob("*.py"))
+
+
 def _core_module_count() -> int:
-    return len([p for p in (ROOT / "src" / "manju" / "core").glob("*.py")
-                if p.name != "__init__.py"])
+    """core 下的「模块」数：顶层 .py（不含 __init__）+ 有 __init__.py 的包目录。
+
+    为什么要加包目录（2026-12-06）：
+        orchestrator 从单文件拆成了包，只数 *.py 会少一个 ——
+        「46 个模块」这个对外说法就变成 45，容易让人以为丢东西了。
+        包本身就是一个模块单位，算 1 个。
+    """
+    core = ROOT / "src" / "manju" / "core"
+    files = [p for p in core.glob("*.py") if p.name != "__init__.py"]
+    pkgs = [d for d in core.iterdir() if d.is_dir() and (d / "__init__.py").exists()]
+    return len(files) + len(pkgs)
 
 
 def _line_count(rel: str) -> int:
@@ -89,7 +111,7 @@ class TestReadmeNumbers:
 
     def test_orchestrator_line_count(self):
         readme = _read(README)
-        n = _line_count("core/orchestrator.py")
+        n = _orchestrator_lines()
         assert f"{n:,} 行" in readme, (
             "README 的 orchestrator 行数与实际不一致：实际 %d 行" % n)
 
@@ -130,7 +152,7 @@ class TestArchDocNumbers:
 
     def test_orchestrator_line_count(self):
         t = _read(ARCH)
-        n = _line_count("core/orchestrator.py")
+        n = _orchestrator_lines()
         assert f"{n:,} 行" in t, (
             "架构文档的 orchestrator 行数与实际不一致：实际 %d 行" % n)
 
