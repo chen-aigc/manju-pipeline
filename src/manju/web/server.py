@@ -532,6 +532,10 @@ app.include_router(jobs_router)
 from .routers.projects import router as projects_router  # noqa: E402
 app.include_router(projects_router)
 
+# ---- 路由：单集
+from .routers.chapters import router as chapters_router  # noqa: E402
+app.include_router(chapters_router)
+
 # ---- 路由：杂项路由
 
 # ---- 路由：misc 拆出的三组

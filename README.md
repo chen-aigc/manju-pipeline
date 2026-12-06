@@ -1363,7 +1363,7 @@ manju/
 ```
 ├── src/manju/              产品代码 35,711 行
 │   ├── core/               47 个核心模块
-│   │   ├── orchestrator/       编排器包（2,075 行 / 6 个 mixin）
+│   │   ├── orchestrator/       编排器包（2,052 行 / 6 个 mixin）
 │   │   ├── store.py            跨进程状态同步
 │   │   ├── lock.py             文件锁（双平台）
 │   │   ├── atomic.py           原子写
@@ -1387,8 +1387,8 @@ manju/
 │   │   ├── usage_db.py         用量审计
 │   │   └── ...
 │   ├── plugins/            10 类能力 54 个实现
-│   └── web/                FastAPI 服务（server.py 装配 + routers/ 15 个模块）
-│       ├── server.py 602 行：app 创建 / 中间件 / include_router
+│   └── web/                FastAPI 服务（server.py 装配 + routers/ 16 个模块）
+│       ├── server.py 606 行：app 创建 / 中间件 / include_router
 │       ├── routers/        139 个路由按前缀分 12 个文件
 │       └── paths/state/deps/helpers  公共设施（路径/单例/依赖/纯工具）
 │
