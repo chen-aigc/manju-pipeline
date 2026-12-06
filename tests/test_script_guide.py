@@ -75,6 +75,10 @@ class TestScriptGuideCoverage:
         missing = [n for n in must_be_danger if n not in danger]
         assert not missing, "这些脚本必须在「危险」一节：%s" % missing
 
-    def test_no_dead_links(self):
-        dead = [t for t, p in _links(_guide()) if not p.exists()]
-        assert not dead[:10], "脚本说明里有死链：%s" % dead[:10]
+    def test_no_dead_paths(self):
+        """脚本说明里写的路径必须存在。"""
+        text = _guide()
+        # 表格行形如：| `tools/ops/xxx.py` | ... |
+        paths = re.findall(r"^\| `([^`]+)`", text, re.M)
+        dead = [x for x in set(paths) if not (R / x).exists()]
+        assert not dead[:10], "脚本说明里有不存在的路径：%s" % dead[:10]

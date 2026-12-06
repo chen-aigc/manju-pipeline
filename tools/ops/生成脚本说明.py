@@ -188,8 +188,8 @@ def main():
         out += ["## " + title, "", intro, "",
                 "| 脚本 | 作用 | 注意 |", "|---|---|---|"]
         for name, doc, note in items:
-            out.append("| [%s](../tools/ops/%s) | %s | %s |"
-                       % (name, name, doc or "（无 docstring）", note))
+            out.append("| 	ools/ops/%s | %s | %s |"
+                       % (name, doc or "（无 docstring）", note))
         out += ["", ""]
 
     # tools/tests
@@ -200,8 +200,8 @@ def main():
                 "**现在跑大概率跑不通**，留着是为了能查到「当初怎么测的」。", "",
                 "| 脚本 | 作用 |", "|---|---|"]
         for p in sorted(TESTS.glob("*.py")):
-            out.append("| [%s](../tools/tests/%s) | %s |"
-                       % (p.name, p.name, first_para(p) or "（无 docstring）"))
+            out.append("| 	ools/tests/%s | %s |"
+                       % (p.name, first_para(p) or "（无 docstring）"))
         out += ["", ""]
 
     # archive

@@ -239,8 +239,8 @@ def main():
             d = describe(p)
             total_files += 1
             total_lines += d["lines"]
-            out.append("| [%s](../%s) | %d | %s | %s |"
-                       % (p.name, str(p.relative_to(R)).replace("\\", "/"),
+            out.append("| `%s` | %d | %s | %s |"
+                       % (str(p.relative_to(R)).replace("\\", "/"),
                           d["lines"], d["what"] or "（无 docstring）", d["mark"]))
         out += ["", ""]
 
@@ -253,8 +253,8 @@ def main():
             total_files += 1
             total_lines += d["lines"]
             what = ROOT_NOTES.get(p.name) or d["what"] or "仓库根文件"
-            out.append("| [%s](../%s) | %d | %s |"
-                       % (p.name, p.name, d["lines"], what))
+            out.append("| %s | %d | %s |"
+                       % (p.name, d["lines"], what))
     out += ["", ""]
 
     out += ["---", "",
