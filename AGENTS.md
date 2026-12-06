@@ -31,8 +31,18 @@
 ```powershell
 python tools\一键回归.py            # 服务在跑时 10 项
 python -m pytest tests/ -q          # 652 用例
-python tools\ops\推送前检查.py       # 文档数字 + 测试 + ruff + 卫生
+python tools\ops\推送前检查.py       # 文档数字 + 生成物 + 测试 + ruff + 卫生
 ```
+
+**新增 / 删除 / 重命名文件或脚本后，还要重新生成两份目录文档：**
+
+```powershell
+python tools\ops\生成文件说明.py      # → docs/文件说明.md
+python tools\ops\生成脚本说明.py      # → docs/脚本使用说明.md
+```
+
+漏了不会导致功能错误，但会让「文件说明」缺文件、「脚本说明」缺脚本 ——
+`tests/test_file_guide.py` / `test_script_guide.py` 会报，推送前检查也会拦。
 
 改路由前后要对比 `openapi.json` 的路径数与操作数（必须一致）。
 改了文档里的数字要同步代码，`tests/test_docs_consistency.py` 会校验。

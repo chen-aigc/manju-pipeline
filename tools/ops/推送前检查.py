@@ -83,6 +83,43 @@ def check_numbers_quick():
     return ok
 
 
+def check_generated_docs():
+    """检查两份生成文档是否跟得上代码。
+
+    为什么要单独一步（测试已经覆盖了「有没有漏文件」）：
+        测试能发现「新文件没进文档」，但发现不了「行数变了、说明过时」——
+        因为测试只检查覆盖率和死链，不检查内容是否最新。
+        这一步的做法是：重新跑一遍生成器（幂等），然后看 git 有没有 diff。
+
+    注意：生成器会把文件重写一遍（内容一样时是空操作），
+    所以这一步既检查也顺手修 —— 变红了就 git add 再推。
+    """
+    pairs = [
+        ("tools/ops/生成文件说明.py", "docs/文件说明.md"),
+        ("tools/ops/生成脚本说明.py", "docs/脚本使用说明.md"),
+    ]
+    dirty = []
+    for script, doc in pairs:
+        p = ROOT / script
+        if not p.exists():
+            print("  ⚠️ 生成器不存在，跳过：%s" % script)
+            continue
+        r = subprocess.run([PY, "-X", "utf8", str(p)], cwd=str(ROOT),
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace")
+        if r.returncode != 0:
+            print("  ❌ 生成失败：%s\n%s" % (script, (r.stderr or "")[-300:]))
+            return False
+        d = subprocess.run(["git", "diff", "--quiet", "--", doc], cwd=str(ROOT))
+        if d.returncode != 0:
+            dirty.append(doc)
+    if dirty:
+        print("  ❌ 生成物过时（已重新生成，请 git add）：%s" % ", ".join(dirty))
+        return False
+    print("  ✅ 文件说明 / 脚本说明 与代码一致")
+    return True
+
+
 def main():
     print("=" * 62)
     print("  推送前检查")
@@ -98,6 +135,10 @@ def main():
     ok &= run("pytest tests/test_docs_consistency.py",
               [PY, "-m", "pytest", "tests/test_docs_consistency.py", "-q",
                "--no-header", "-p", "no:warnings", "--tb=line"])
+
+    print()
+    print("[2.5] 生成物是否最新（文件说明 / 脚本说明）")
+    ok &= check_generated_docs()
 
     print()
     print("[3] 全量测试")

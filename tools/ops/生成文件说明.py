@@ -168,13 +168,12 @@ def collect_sections():
 
 
 def main():
-    now = time.strftime("%Y-%m-%d %H:%M")
     out = [
         "# 文件说明",
         "",
         "**每个文件干什么、什么时候该看它。**",
         "",
-        f"> 本文由 `tools/ops/生成文件说明.py` 生成（{now}）。",
+        f"> 本文由 `tools/ops/生成文件说明.py` 生成。",
         "> 「作用」一栏取自模块 docstring 第一段 —— 想改说明就去改那个文件的 docstring，",
         "> 别直接改这份文档（下次生成会覆盖）。",
         "",
@@ -240,7 +239,7 @@ def main():
             d = describe(p)
             total_files += 1
             total_lines += d["lines"]
-            out.append("| [%s](%s) | %d | %s | %s |"
+            out.append("| [%s](../%s) | %d | %s | %s |"
                        % (p.name, str(p.relative_to(R)).replace("\\", "/"),
                           d["lines"], d["what"] or "（无 docstring）", d["mark"]))
         out += ["", ""]
@@ -254,7 +253,7 @@ def main():
             total_files += 1
             total_lines += d["lines"]
             what = ROOT_NOTES.get(p.name) or d["what"] or "仓库根文件"
-            out.append("| [%s](%s) | %d | %s |"
+            out.append("| [%s](../%s) | %d | %s |"
                        % (p.name, p.name, d["lines"], what))
     out += ["", ""]
 
