@@ -533,8 +533,14 @@ from .routers.projects import router as projects_router  # noqa: E402
 app.include_router(projects_router)
 
 # ---- 路由：杂项路由
-from .routers.misc import router as misc_router  # noqa: E402
-app.include_router(misc_router)
+
+# ---- 路由：misc 拆出的三组
+from .routers.system_ops import router as system_ops_router  # noqa: E402
+app.include_router(system_ops_router)
+from .routers.extensions import router as extensions_router  # noqa: E402
+app.include_router(extensions_router)
+from .routers.workflow import router as workflow_router  # noqa: E402
+app.include_router(workflow_router)
 
 # ---- 路由：记忆库路由
 from .routers.memory import router as memory_router  # noqa: E402
