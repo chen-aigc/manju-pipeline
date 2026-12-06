@@ -342,6 +342,10 @@ class TestParseSize:
     def test_generate_one_accepts_string_size(self, monkeypatch):
         """generate_one 收字符串不能再崩（就是那个 bug 的回归测试）。"""
         from manju import image_gen
+        # generate_one 现在住在 image_gen/generate.py 里，
+        # 它用的是本模块导入的名字 —— 所以 patch 要打在 generate 上，
+        # 打在包（image_gen.apply_prompt）上是打不到的。
+        from manju.image_gen import generate as gen_mod
 
         captured = {}
 
@@ -349,20 +353,20 @@ class TestParseSize:
             captured["size"] = (width, height)
             return wf
 
-        monkeypatch.setattr(image_gen, "apply_prompt", fake_apply)
-        monkeypatch.setattr(image_gen, "is_alive", lambda: True)
-        monkeypatch.setattr(image_gen, "build_sdxl_workflow",
+        monkeypatch.setattr(gen_mod, "apply_prompt", fake_apply)
+        monkeypatch.setattr(gen_mod, "is_alive", lambda: True)
+        monkeypatch.setattr(gen_mod, "build_sdxl_workflow",
                             lambda **kw: {"3": {"class_type": "KSampler",
                                                "inputs": {}}})
-        monkeypatch.setattr(image_gen, "queue_prompt",
+        monkeypatch.setattr(gen_mod, "queue_prompt",
                             lambda wf: ("pid", None))
-        monkeypatch.setattr(image_gen, "wait_for",
+        monkeypatch.setattr(gen_mod, "wait_for",
                             lambda pid: [{"filename": "x.png"}])
-        monkeypatch.setattr(image_gen, "download_image",
+        monkeypatch.setattr(gen_mod, "download_image",
                             lambda info, target: None)
-        monkeypatch.setattr(image_gen, "check_image",
+        monkeypatch.setattr(gen_mod, "check_image",
                             lambda path: (True, ""))
-        monkeypatch.setattr(image_gen, "head_is_cut",
+        monkeypatch.setattr(gen_mod, "head_is_cut",
                             lambda path: (False, ""))
         import manju.config as cfg
         monkeypatch.setattr(cfg, "IMAGE_MODEL", "sdxl")
