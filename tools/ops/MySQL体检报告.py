@@ -78,9 +78,33 @@ def listeners(port):
     return rows
 
 
+def _netstat_lines(port):
+    """3306 的 LISTENING 原始行（用来取 PID）。"""
+    r = subprocess.run(["netstat", "-ano"], capture_output=True)
+    out = (r.stdout or b"").decode("gbk", "replace")
+    return [l for l in out.split("\n")
+            if ":%d" % port in l and "LISTENING" in l]
+
+
 def acl(path) -> str:
     r = subprocess.run(["icacls", str(path)], capture_output=True)
     return (r.stdout or b"").decode("gbk", "replace")
+
+
+def mysqld_pids():
+    """所有 mysqld 进程 PID。
+
+    为什么要查这个（2026-12-06 踩到的）：
+        重启 MySQL 时手快点两次、或上次没退干净，会留下**第二个 mysqld**。
+        它绑不上 3306（端口被占），但仍然打开着同一个 datadir ——
+        两个 InnoDB 实例同时访问数据目录，有把数据写坏的风险，
+        而且表面上一切正常（服务能连、账能记），不看进程根本发现不了。
+    """
+    r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process -Filter \"Name='mysqld.exe'\" | "
+                        "Select-Object -ExpandProperty ProcessId"],
+                       capture_output=True, text=True)
+    return [int(x) for x in (r.stdout or "").split() if x.strip().isdigit()]
 
 
 def main():
@@ -94,6 +118,22 @@ def main():
                    ", ".join(ls) or "未监听"))
     checks.append(("33060 X Protocol 已关", not port_open(33060),
                    "已关闭" if not port_open(33060) else "仍在监听"))
+
+    # ---------- 1b) 实例唯一性（多实例同时开同一 datadir 会写坏数据） ----------
+    pids = mysqld_pids()
+    checks.append(("只有一个 mysqld 实例", len(pids) == 1,
+                   ("PID %s" % pids[0]) if len(pids) == 1
+                   else ("发现的 PID: %s ← 多余的要杀掉" % pids if pids else "没在跑")))
+    listening_pids = {ln.split()[-1] for ln in _netstat_lines(3306)
+                      if ln.strip() and ln.split()}
+    checks.append(("3306 监听 PID 只有一个", len(listening_pids) == 1,
+                   ", ".join(sorted(listening_pids)) or "无"))
+    if len(pids) > 1:
+        # 指明哪个是多余的，方便直接 taskkill
+        orphan = [p for p in pids if str(p) not in listening_pids]
+        checks.append(("没有抢同一数据目录的孤儿进程", not orphan,
+                       ("孤儿 PID: %s → taskkill /F /PID %s"
+                        % (orphan, orphan[0])) if orphan else "无"))
 
     # ---------- 2) 账号 ----------
     rows = dec(sql("SELECT user, host, LENGTH(authentication_string) FROM mysql.user;", rp).stdout)
