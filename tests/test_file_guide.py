@@ -82,8 +82,16 @@ class TestFileGuideCoverage:
                 missing.append(rel)
         assert not missing, "文件说明漏了这些文档：%s" % missing
 
-    def test_no_dead_links(self):
-        """文档里指向的文件必须存在（删了文件要重新生成）。"""
-        dead = [str(x.relative_to(R)) if x.is_relative_to(R) else str(x)
-                for x in _listed_paths(_guide()) if not x.exists()]
-        assert not dead[:10], "文件说明里有死链：%s" % dead[:10]
+    def test_no_dead_paths(self):
+        """文档里写的路径必须存在（删了文件要重新生成）。"""
+        text = _guide()
+        # 表格行形如：| `src/manju/cli.py` | 547 | ... |
+        paths = re.findall(r"^\| `([^`]+)`", text, re.M)
+
+        def _exists(x: str) -> bool:
+            # archive 那段是按子目录汇总的，写的是 `add` / `fix` 这种目录名，
+            # 真实位置在 tools/archive/<name> 下
+            return (R / x).exists() or (R / "tools/archive" / x).exists()
+
+        dead = [x for x in set(paths) if not _exists(x)]
+        assert not dead[:10], "文件说明里有不存在的路径：%s" % dead[:10]

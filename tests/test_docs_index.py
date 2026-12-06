@@ -53,9 +53,13 @@ class TestDocsIndex:
                    if p.is_file() and p.name not in text]
         assert not missing, "文档索引漏了这些归档：%s" % missing
 
-    def test_no_dead_links(self):
-        dead = [t for t, p in _links(_text()) if not p.exists()]
-        assert not dead[:10], "文档索引里有死链：%s" % dead[:10]
+    def test_no_dead_paths(self):
+        """索引里写的路径必须真实存在（现在只写路径、不做跳转链接）。"""
+        text = _text()
+        # 取出反引号里的仓库路径：`docs/xxx.md`、`安装教程.md` …
+        paths = re.findall(r"`([^`]+?\.(?:md|docx|png|gif))`", text)
+        dead = [x for x in set(paths) if not (R / x).exists()]
+        assert not dead[:10], "文档索引里有不存在的路径：%s" % dead[:10]
 
     def test_generated_docs_marked(self):
         """两份自动生成的文档必须被标明，否则有人会去手改。"""
