@@ -5,10 +5,12 @@
     A. 静态检查（不依赖服务）——编译、导入、用法统计
     B. 接口检查（需要服务在跑）——安全测试、健康检查
     C. 功能检查（会花几毛钱或几秒）——狼人杀、成本格式化
+    D. 数据库体检（MySQL 在跑才做）——安全 21 项 + 实例唯一性
 
 不跑那些会真的出图/出视频的（太慢且费钱），它们属于人工验证。
 """
 import ast
+import os
 import subprocess
 import sys
 import time
@@ -173,6 +175,43 @@ data, usage = llm.chat(msgs, max_tokens=50, json_mode=False)
 print('OK', str(data)[:20], usage.get('total_tokens'))
 """
 run("真实 LLM 调用", [PY, "-c", code4], timeout=120)
+
+print()
+print("=" * 74)
+print("D. 数据库体检（MySQL 汇总库，未启用则跳过）")
+print("=" * 74)
+
+
+def _port_open(port=3306):
+    """先探端口：没装 MySQL / 没启动时应该「跳过」，而不是让回归变红。
+
+    单机模式本来就不需要 MySQL，把它当硬性检查会让别人的机器永远红。
+    """
+    import socket
+    s = socket.socket()
+    s.settimeout(1)
+    try:
+        s.connect(("127.0.0.1", port))
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        s.close()
+
+
+if not _port_open(int(os.environ.get("DSH_REGRESSION_DB_PORT", "3306"))):
+    print("  —  3306 没在监听，跳过数据库体检（单机模式不需要 MySQL）")
+else:
+    # D1: 安全体检 21 项（只读，不写库）
+    run("MySQL 安全体检（21 项）",
+        [PY, "-X", "utf8", str(ROOT / "tools" / "ops" / "MySQL体检报告.py")],
+        timeout=180)
+    # D2: 实例唯一性（多实例同时开同一 datadir 会写坏数据）
+    #     用 --check：只报告不杀进程，避免回归脚本擅自动手
+    run("MySQL 实例唯一",
+        [PY, "-X", "utf8", str(ROOT / "tools" / "ops" / "清理多余mysqld进程.py"),
+         "--check"],
+        timeout=60)
 
 print()
 print("=" * 74)

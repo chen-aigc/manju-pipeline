@@ -40,6 +40,7 @@ def listening_pids(port=3306):
 
 
 def main():
+    check_only = "--check" in sys.argv
     pids = mysqld_pids()
     listening = listening_pids()
     print("  mysqld 进程: %s" % (pids or "无"))
@@ -53,6 +54,12 @@ def main():
         return 1
 
     orphans = [p for p in pids if str(p) not in listening]
+    if check_only:
+        # 只报告不处置：一键回归用它，避免自动杀进程
+        print("  ❌ 发现 %d 个孤儿实例: %s（处置：去掉 --check 再跑一次）"
+              % (len(orphans), orphans))
+        return 1
+
     for pid in orphans:
         subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
         print("  ✅ 杀掉孤儿进程 PID %d（没在监听，却占着 datadir）" % pid)
