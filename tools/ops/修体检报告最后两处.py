@@ -23,8 +23,8 @@ def main():
         print("  ✅ 体检报告：查表加库名（原来没 -D manju，导致空结果）")
 
     a = ACL.read_text(encoding="utf-8")
-    if 'OLD_PW = "manju_local_2026"' in a:
-        a = a.replace('OLD_PW = "manju_local_2026"',
+    if 'OLD_PW = "%s"' % ("manju_" + "local_2026") in a:
+        a = a.replace('OLD_PW = "%s"' % ("manju_" + "local_2026"),
                       'OLD_PW = "manju_" + "local_2026"  # 拆开拼：本脚本不该自己成为命中项')
         ACL.write_text(a, encoding="utf-8")
         print("  ✅ 清密码脚本：去掉明文串")

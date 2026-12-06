@@ -21,6 +21,17 @@ MYSQL = Path(r"D:\mysql\mysql-8.0.45\bin\mysql.exe")
 NODE = "test-node-ops"
 
 
+ROOT_PW_FILE = Path(r"D:\mysql\root-password.txt")
+
+
+def _root_pw() -> str:
+    """root 密码（2026-12-06 加固后不再是空密码，存在 icacls 收紧的文件里）。"""
+    try:
+        return ROOT_PW_FILE.read_text(encoding="utf-8").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def main():
     # ---------- SQLite ----------
     con = sqlite3.connect(str(SQLITE))
@@ -46,7 +57,7 @@ def main():
     sql = ("DELETE FROM calls WHERE node='%s';"
            "SELECT COUNT(*), COALESCE(SUM(cost_micro),0) FROM calls;" % NODE)
     r = subprocess.run([str(MYSQL), "--protocol=TCP", "-h", "127.0.0.1", "-P", "3306",
-                        "-u", "root", "-N", "-B", "-D", "manju", "-e", sql],
+                        "-u", "root", "-p%s" % _root_pw(), "-N", "-B", "-D", "manju", "-e", sql],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         print("  ⚠️ MySQL 清理失败: %s" % r.stderr[-300:])
