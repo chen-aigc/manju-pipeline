@@ -223,7 +223,7 @@ def main():
             "4. 跑一遍 `python tools/ops/生成脚本说明.py` 和 `python tools/ops/生成文件说明.py`",
             ""]
 
-    OUT.write_text("\n".join(out), encoding="utf-8")
+    OUT.write_text("\n".join(out), encoding="utf-8", newline="\n")
     total = sum(len(v) for v in groups.values()) + len(list(TESTS.glob("*.py"))) if TESTS.exists() else 0
     print("  ✅ 生成 %s" % OUT.relative_to(R))
     print("     ops 脚本 %d 个（只读 %d / 会改 %d / 求职材料 %d / 危险 %d / 未分类 %d）"

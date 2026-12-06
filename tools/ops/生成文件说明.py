@@ -276,7 +276,7 @@ def main():
             f"**统计**：本文覆盖 {total_files} 个文件 / 合计 {total_lines:,} 行。",
             ""]
 
-    OUT.write_text("\n".join(out), encoding="utf-8")
+    OUT.write_text("\n".join(out), encoding="utf-8", newline="\n")
     print("  ✅ 生成 %s（%d 个文件 / %d 行统计）"
           % (OUT.relative_to(R), total_files, total_lines))
     print("     文档本身 %d 行" % len(OUT.read_text(encoding='utf-8').split('\n')))
