@@ -20,6 +20,17 @@ R = Path(r"D:\deepseek文件区\manju")
 SQLITE = R / "projects" / ".usage.db"
 
 
+ROOT_PW_FILE = Path(r"D:\mysql\root-password.txt")
+
+
+def _root_pw() -> str:
+    """root 密码（2026-12-06 加固后不再是空密码，存在 icacls 收紧的文件里）。"""
+    try:
+        return ROOT_PW_FILE.read_text(encoding="utf-8").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def main():
     sc = sqlite3.connect(str(SQLITE))
     days = {r[0] for r in sc.execute("SELECT day FROM daily")}
@@ -28,7 +39,7 @@ def main():
 
     import pymysql
     try:
-        con = pymysql.connect(host="127.0.0.1", port=3306, user="root", password="",
+        con = pymysql.connect(host="127.0.0.1", port=3306, user="root", password=_root_pw(),
                               database="manju", charset="utf8mb4", autocommit=True)
     except Exception as exc:  # noqa: BLE001
         print("  ⚠️ 连不上 root，跳过裁剪：%r" % (exc,))
