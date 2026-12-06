@@ -554,6 +554,12 @@ app.include_router(history_router)
 from .routers.assets import router as assets_router  # noqa: E402
 app.include_router(assets_router)
 
+# ---- 路由：人工素材 / 素材包
+from .routers.manual import router as manual_router  # noqa: E402
+app.include_router(manual_router)
+from .routers.pack import router as pack_router  # noqa: E402
+app.include_router(pack_router)
+
 
 # 静态资源（前端 js/css）
 if STATIC_DIR.exists():
