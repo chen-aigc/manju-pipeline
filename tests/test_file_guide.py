@@ -27,8 +27,14 @@ def _guide() -> str:
 
 
 def _listed_paths(text: str):
-    """取出 markdown 表格里指向仓库内文件的链接目标。"""
-    return set(re.findall(r"\]\((?!https?:)([^)#]+)\)", text))
+    """取出指向仓库内文件的链接目标，并按「相对 docs/」解析成绝对路径。
+
+    为什么不能直接用于存在性判断：
+        文档在 docs/ 下，链接写成 ../tools/foo.py；
+        直接拿 "../tools/foo.py" 去仓库根找会判成死链。
+    """
+    return {(DOC.parent / t).resolve()
+            for t in re.findall(r"\]\((?!https?:)([^)#]+)\)", text)}
 
 
 class TestFileGuideCoverage:
@@ -78,5 +84,6 @@ class TestFileGuideCoverage:
 
     def test_no_dead_links(self):
         """文档里指向的文件必须存在（删了文件要重新生成）。"""
-        dead = [x for x in _listed_paths(_guide()) if not (R / x).exists()]
+        dead = [str(x.relative_to(R)) if x.is_relative_to(R) else str(x)
+                for x in _listed_paths(_guide()) if not x.exists()]
         assert not dead[:10], "文件说明里有死链：%s" % dead[:10]
