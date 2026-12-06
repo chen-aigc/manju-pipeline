@@ -42,7 +42,10 @@ def main():
     print("2) 编排器行数")
     for m in re.findall(r"(\d[\d,]*)\s*行[^。\n]{0,12}orchestrator", readme)[:3]:
         print("   README: %s 行" % m)
-    print("   实测 orchestrator.py: 1974 行")
+    orch_dir = ROOT / "src/manju/core/orchestrator"
+    orch_lines = sum(len(f.read_text(encoding="utf-8").split("\n"))
+                     for f in orch_dir.glob("*.py"))
+    print("   实测 orchestrator 包: %d 行" % orch_lines)
 
     # core 模块数
     print()
