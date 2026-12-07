@@ -22,7 +22,8 @@
    `monkeypatch.setattr(config, ...)` 不生效（踩过，一次挂 15 个用例）。
 
 5. **不碰真实数据**：
-   - `.env` / 密码 / token 永不入库
+   - `.env` / 密码 / token 永不入库；**脚本里也不许硬编码**，用 `os.environ.get()`
+  （2026-12-07 写死 PAT 导致 push 被 GitHub 拦过）
    - 测试必须只写临时目录（conftest 已兜底，新增外部写入口时同步关掉）
    - 改账本相关代码后跑一次 SQLite/MySQL 对账
 
