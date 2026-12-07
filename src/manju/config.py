@@ -702,6 +702,15 @@ TRASH_ENABLED = env("TRASH_ENABLED", "1") == "1"
 # ---------------- 导出 ----------------
 EDIT_EXPORT_PACK = env("EDIT_EXPORT_PACK", "1") == "1"
 
+# ---------------- 字幕字体 ----------------
+# 留空 = 自动探测系统字体（Windows 用微软雅黑，macOS/Linux 依次试苹方/思源等）
+# 想用特定字体（比如开源的思源黑体）就填绝对路径，例如：
+#   SUBTITLE_FONT=D:/fonts/SourceHanSansSC-Bold.otf
+# 为什么做成配置：原来硬编码 C:\Windows\Fonts\msyhbd.ttc，
+# 换 Linux 出片就得改代码；而且微软雅黑是 Windows 授权字体，
+# 商业交付时换开源字体（SIL OFL）更干净。
+SUBTITLE_FONT = env("SUBTITLE_FONT", "")
+
 
 def ensure_dirs():
     """确保数据目录存在（启动时调一次）。
