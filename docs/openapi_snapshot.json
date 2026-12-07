@@ -1,0 +1,701 @@
+{
+  "paths_count": 121,
+  "operations_count": 139,
+  "operations": [
+    {
+      "path": "/",
+      "method": "get",
+      "operationId": "index__get"
+    },
+    {
+      "path": "/api/3d/render",
+      "method": "post",
+      "operationId": "render_3d_api_3d_render_post"
+    },
+    {
+      "path": "/api/3d/scenes",
+      "method": "get",
+      "operationId": "scenes_3d_api_3d_scenes_get"
+    },
+    {
+      "path": "/api/alerts",
+      "method": "delete",
+      "operationId": "alerts_clear_api_alerts_delete"
+    },
+    {
+      "path": "/api/alerts",
+      "method": "get",
+      "operationId": "alerts_all_api_alerts_get"
+    },
+    {
+      "path": "/api/alerts/ack",
+      "method": "post",
+      "operationId": "alerts_ack_api_alerts_ack_post"
+    },
+    {
+      "path": "/api/alerts/budget",
+      "method": "post",
+      "operationId": "set_budget_api_alerts_budget_post"
+    },
+    {
+      "path": "/api/alerts/config",
+      "method": "post",
+      "operationId": "alerts_config_api_alerts_config_post"
+    },
+    {
+      "path": "/api/alerts/mute",
+      "method": "post",
+      "operationId": "alerts_mute_api_alerts_mute_post"
+    },
+    {
+      "path": "/api/alerts/test",
+      "method": "post",
+      "operationId": "alerts_test_api_alerts_test_post"
+    },
+    {
+      "path": "/api/assets/{name}/{chapter}",
+      "method": "get",
+      "operationId": "assets_list_api_assets__name___chapter__get"
+    },
+    {
+      "path": "/api/assets/{name}/{chapter}/{shot_id}",
+      "method": "get",
+      "operationId": "assets_shot_api_assets__name___chapter___shot_id__get"
+    },
+    {
+      "path": "/api/assets/{name}/{chapter}/{shot_id}/replace",
+      "method": "post",
+      "operationId": "assets_replace_api_assets__name___chapter___shot_id__replace_post"
+    },
+    {
+      "path": "/api/assets/{name}/{chapter}/{shot_id}/restore",
+      "method": "post",
+      "operationId": "assets_restore_api_assets__name___chapter___shot_id__restore_post"
+    },
+    {
+      "path": "/api/assets/{name}/{chapter}/{shot_id}/upload",
+      "method": "post",
+      "operationId": "assets_upload_api_assets__name___chapter___shot_id__upload_post"
+    },
+    {
+      "path": "/api/audit/{name}/{chapter}",
+      "method": "get",
+      "operationId": "get_audit_api_audit__name___chapter__get"
+    },
+    {
+      "path": "/api/auth/enabled",
+      "method": "post",
+      "operationId": "auth_set_enabled_api_auth_enabled_post"
+    },
+    {
+      "path": "/api/auth/login",
+      "method": "post",
+      "operationId": "auth_login_api_auth_login_post"
+    },
+    {
+      "path": "/api/auth/logout",
+      "method": "post",
+      "operationId": "auth_logout_api_auth_logout_post"
+    },
+    {
+      "path": "/api/auth/me",
+      "method": "get",
+      "operationId": "auth_me_api_auth_me_get"
+    },
+    {
+      "path": "/api/auth/password",
+      "method": "post",
+      "operationId": "auth_change_password_api_auth_password_post"
+    },
+    {
+      "path": "/api/auth/permissions",
+      "method": "get",
+      "operationId": "auth_permissions_api_auth_permissions_get"
+    },
+    {
+      "path": "/api/auth/status",
+      "method": "get",
+      "operationId": "auth_status_api_auth_status_get"
+    },
+    {
+      "path": "/api/backup",
+      "method": "get",
+      "operationId": "list_backups_api_backup_get"
+    },
+    {
+      "path": "/api/backup",
+      "method": "post",
+      "operationId": "create_backup_api_backup_post"
+    },
+    {
+      "path": "/api/batch/ops",
+      "method": "get",
+      "operationId": "batch_ops_list_api_batch_ops_get"
+    },
+    {
+      "path": "/api/batch/{name}/{chapter}/execute",
+      "method": "post",
+      "operationId": "batch_execute_api_batch__name___chapter__execute_post"
+    },
+    {
+      "path": "/api/batch/{name}/{chapter}/preview",
+      "method": "post",
+      "operationId": "batch_preview_api_batch__name___chapter__preview_post"
+    },
+    {
+      "path": "/api/capabilities",
+      "method": "get",
+      "operationId": "capabilities_api_capabilities_get"
+    },
+    {
+      "path": "/api/confirm/cancel",
+      "method": "post",
+      "operationId": "confirm_cancel_api_confirm_cancel_post"
+    },
+    {
+      "path": "/api/confirm/history",
+      "method": "get",
+      "operationId": "confirm_history_api_confirm_history_get"
+    },
+    {
+      "path": "/api/confirm/pending",
+      "method": "get",
+      "operationId": "confirm_pending_api_confirm_pending_get"
+    },
+    {
+      "path": "/api/confirm/request",
+      "method": "post",
+      "operationId": "confirm_request_api_confirm_request_post"
+    },
+    {
+      "path": "/api/confirm/verify",
+      "method": "post",
+      "operationId": "confirm_verify_api_confirm_verify_post"
+    },
+    {
+      "path": "/api/estimate",
+      "method": "post",
+      "operationId": "estimate_cost_api_estimate_post"
+    },
+    {
+      "path": "/api/export/{name}",
+      "method": "get",
+      "operationId": "export_project_info_api_export__name__get"
+    },
+    {
+      "path": "/api/gpu",
+      "method": "get",
+      "operationId": "gpu_status_api_gpu_get"
+    },
+    {
+      "path": "/api/gpu/task/{job_id}",
+      "method": "get",
+      "operationId": "gpu_task_usage_api_gpu_task__job_id__get"
+    },
+    {
+      "path": "/api/health",
+      "method": "get",
+      "operationId": "health_api_health_get"
+    },
+    {
+      "path": "/api/health/fix",
+      "method": "post",
+      "operationId": "health_fix_api_health_fix_post"
+    },
+    {
+      "path": "/api/jobs",
+      "method": "get",
+      "operationId": "list_jobs_api_jobs_get"
+    },
+    {
+      "path": "/api/jobs",
+      "method": "post",
+      "operationId": "create_job_api_jobs_post"
+    },
+    {
+      "path": "/api/jobs/concurrency",
+      "method": "post",
+      "operationId": "set_concurrency_api_jobs_concurrency_post"
+    },
+    {
+      "path": "/api/jobs/queue",
+      "method": "get",
+      "operationId": "job_queue_api_jobs_queue_get"
+    },
+    {
+      "path": "/api/jobs/{job_id}",
+      "method": "delete",
+      "operationId": "delete_job_api_jobs__job_id__delete"
+    },
+    {
+      "path": "/api/jobs/{job_id}",
+      "method": "get",
+      "operationId": "job_detail_api_jobs__job_id__get"
+    },
+    {
+      "path": "/api/jobs/{job_id}/cancel",
+      "method": "post",
+      "operationId": "cancel_job_api_jobs__job_id__cancel_post"
+    },
+    {
+      "path": "/api/jobs/{job_id}/priority",
+      "method": "post",
+      "operationId": "set_job_priority_api_jobs__job_id__priority_post"
+    },
+    {
+      "path": "/api/jobs/{job_id}/progress",
+      "method": "get",
+      "operationId": "job_progress_api_jobs__job_id__progress_get"
+    },
+    {
+      "path": "/api/jobs/{job_id}/progress/summary",
+      "method": "get",
+      "operationId": "job_progress_summary_api_jobs__job_id__progress_summary_get"
+    },
+    {
+      "path": "/api/logs/{name}",
+      "method": "get",
+      "operationId": "project_logs_api_logs__name__get"
+    },
+    {
+      "path": "/api/maintain/cleanup",
+      "method": "post",
+      "operationId": "cleanup_api_maintain_cleanup_post"
+    },
+    {
+      "path": "/api/manual/claim",
+      "method": "post",
+      "operationId": "manual_claim_api_manual_claim_post"
+    },
+    {
+      "path": "/api/manual/inbox",
+      "method": "get",
+      "operationId": "manual_inbox_api_manual_inbox_get"
+    },
+    {
+      "path": "/api/manual/organize",
+      "method": "post",
+      "operationId": "organize_manual_api_manual_organize_post"
+    },
+    {
+      "path": "/api/manual/pending",
+      "method": "get",
+      "operationId": "manual_pending_api_manual_pending_get"
+    },
+    {
+      "path": "/api/manual/pending/clear",
+      "method": "post",
+      "operationId": "manual_pending_clear_api_manual_pending_clear_post"
+    },
+    {
+      "path": "/api/manual/pending/file",
+      "method": "get",
+      "operationId": "manual_pending_file_api_manual_pending_file_get"
+    },
+    {
+      "path": "/api/memory/{name}",
+      "method": "get",
+      "operationId": "get_memory_api_memory__name__get"
+    },
+    {
+      "path": "/api/memory/{name}",
+      "method": "post",
+      "operationId": "update_memory_api_memory__name__post"
+    },
+    {
+      "path": "/api/memory/{name}/characters",
+      "method": "post",
+      "operationId": "add_character_api_memory__name__characters_post"
+    },
+    {
+      "path": "/api/memory/{name}/characters/{char}",
+      "method": "delete",
+      "operationId": "delete_character_api_memory__name__characters__char__delete"
+    },
+    {
+      "path": "/api/memory/{name}/props",
+      "method": "post",
+      "operationId": "add_prop_api_memory__name__props_post"
+    },
+    {
+      "path": "/api/memory/{name}/props/{prop}",
+      "method": "delete",
+      "operationId": "delete_prop_api_memory__name__props__prop__delete"
+    },
+    {
+      "path": "/api/pack/download/{project}/{chapter}",
+      "method": "get",
+      "operationId": "download_pack_api_pack_download__project___chapter__get"
+    },
+    {
+      "path": "/api/pack/export",
+      "method": "post",
+      "operationId": "export_pack_api_api_pack_export_post"
+    },
+    {
+      "path": "/api/plugins",
+      "method": "get",
+      "operationId": "plugins_list_api_plugins_get"
+    },
+    {
+      "path": "/api/progress/all",
+      "method": "get",
+      "operationId": "progress_all_api_progress_all_get"
+    },
+    {
+      "path": "/api/projects",
+      "method": "get",
+      "operationId": "list_projects_api_projects_get"
+    },
+    {
+      "path": "/api/projects/{name}",
+      "method": "delete",
+      "operationId": "delete_project_api_projects__name__delete"
+    },
+    {
+      "path": "/api/projects/{name}",
+      "method": "get",
+      "operationId": "project_detail_api_projects__name__get"
+    },
+    {
+      "path": "/api/projects/{name}/rename",
+      "method": "post",
+      "operationId": "rename_project_api_projects__name__rename_post"
+    },
+    {
+      "path": "/api/projects/{name}/{chapter}",
+      "method": "delete",
+      "operationId": "delete_chapter_api_projects__name___chapter__delete"
+    },
+    {
+      "path": "/api/projects/{name}/{chapter}",
+      "method": "get",
+      "operationId": "chapter_detail_api_projects__name___chapter__get"
+    },
+    {
+      "path": "/api/projects/{name}/{chapter}/audit",
+      "method": "get",
+      "operationId": "chapter_audit_read_api_projects__name___chapter__audit_get"
+    },
+    {
+      "path": "/api/projects/{name}/{chapter}/audit",
+      "method": "post",
+      "operationId": "chapter_audit_api_projects__name___chapter__audit_post"
+    },
+    {
+      "path": "/api/projects/{name}/{chapter}/logs",
+      "method": "get",
+      "operationId": "chapter_logs_api_projects__name___chapter__logs_get"
+    },
+    {
+      "path": "/api/projects/{name}/{chapter}/retry",
+      "method": "post",
+      "operationId": "retry_failed_api_projects__name___chapter__retry_post"
+    },
+    {
+      "path": "/api/projects/{name}/{chapter}/story",
+      "method": "delete",
+      "operationId": "chapter_story_reset_api_projects__name___chapter__story_delete"
+    },
+    {
+      "path": "/api/projects/{name}/{chapter}/story",
+      "method": "get",
+      "operationId": "chapter_story_api_projects__name___chapter__story_get"
+    },
+    {
+      "path": "/api/projects/{name}/{chapter}/story/inherit",
+      "method": "get",
+      "operationId": "chapter_story_inherit_api_projects__name___chapter__story_inherit_get"
+    },
+    {
+      "path": "/api/projects/{name}/{chapter}/upload",
+      "method": "post",
+      "operationId": "upload_manual_api_projects__name___chapter__upload_post"
+    },
+    {
+      "path": "/api/radio/preview",
+      "method": "post",
+      "operationId": "radio_preview_api_radio_preview_post"
+    },
+    {
+      "path": "/api/radio/providers",
+      "method": "get",
+      "operationId": "radio_providers_api_radio_providers_get"
+    },
+    {
+      "path": "/api/radio/render",
+      "method": "post",
+      "operationId": "render_radio_api_radio_render_post"
+    },
+    {
+      "path": "/api/radio/schema",
+      "method": "get",
+      "operationId": "radio_schema_api_radio_schema_get"
+    },
+    {
+      "path": "/api/ratelimit",
+      "method": "get",
+      "operationId": "ratelimit_status_api_ratelimit_get"
+    },
+    {
+      "path": "/api/ratelimit/reset",
+      "method": "post",
+      "operationId": "ratelimit_reset_api_ratelimit_reset_post"
+    },
+    {
+      "path": "/api/resources",
+      "method": "get",
+      "operationId": "resources_scan_api_resources_get"
+    },
+    {
+      "path": "/api/resources/cleanup",
+      "method": "post",
+      "operationId": "resources_cleanup_api_resources_cleanup_post"
+    },
+    {
+      "path": "/api/resources/lru",
+      "method": "post",
+      "operationId": "resources_lru_api_resources_lru_post"
+    },
+    {
+      "path": "/api/resources/policy",
+      "method": "post",
+      "operationId": "resources_policy_api_resources_policy_post"
+    },
+    {
+      "path": "/api/review/{name}/{chapter}",
+      "method": "delete",
+      "operationId": "review_clear_api_review__name___chapter__delete"
+    },
+    {
+      "path": "/api/review/{name}/{chapter}",
+      "method": "get",
+      "operationId": "review_list_api_review__name___chapter__get"
+    },
+    {
+      "path": "/api/review/{name}/{chapter}/{shot_id}",
+      "method": "post",
+      "operationId": "review_toggle_api_review__name___chapter___shot_id__post"
+    },
+    {
+      "path": "/api/rollback/check",
+      "method": "post",
+      "operationId": "rollback_check_api_rollback_check_post"
+    },
+    {
+      "path": "/api/rollback/policy",
+      "method": "get",
+      "operationId": "rollback_policy_get_api_rollback_policy_get"
+    },
+    {
+      "path": "/api/rollback/policy",
+      "method": "post",
+      "operationId": "rollback_policy_set_api_rollback_policy_post"
+    },
+    {
+      "path": "/api/rollback/waiting",
+      "method": "get",
+      "operationId": "rollback_waiting_api_rollback_waiting_get"
+    },
+    {
+      "path": "/api/rollback/waiting/{qid}/cancel",
+      "method": "post",
+      "operationId": "rollback_waiting_cancel_api_rollback_waiting__qid__cancel_post"
+    },
+    {
+      "path": "/api/settings",
+      "method": "get",
+      "operationId": "get_settings_api_settings_get"
+    },
+    {
+      "path": "/api/settings",
+      "method": "post",
+      "operationId": "set_settings_api_settings_post"
+    },
+    {
+      "path": "/api/snapshots/{name}",
+      "method": "get",
+      "operationId": "snapshots_list_api_snapshots__name__get"
+    },
+    {
+      "path": "/api/snapshots/{name}",
+      "method": "post",
+      "operationId": "snapshots_create_api_snapshots__name__post"
+    },
+    {
+      "path": "/api/snapshots/{name}/{snapshot_dir}",
+      "method": "delete",
+      "operationId": "snapshots_delete_api_snapshots__name___snapshot_dir__delete"
+    },
+    {
+      "path": "/api/snapshots/{name}/{snapshot_dir}/restore",
+      "method": "post",
+      "operationId": "snapshots_restore_api_snapshots__name___snapshot_dir__restore_post"
+    },
+    {
+      "path": "/api/spend",
+      "method": "get",
+      "operationId": "spend_overview_api_spend_get"
+    },
+    {
+      "path": "/api/spend/{job_id}",
+      "method": "get",
+      "operationId": "spend_job_api_spend__job_id__get"
+    },
+    {
+      "path": "/api/spend/{job_id}/{shot_id}",
+      "method": "get",
+      "operationId": "spend_shot_api_spend__job_id___shot_id__get"
+    },
+    {
+      "path": "/api/statecheck/{name}/{chapter}",
+      "method": "get",
+      "operationId": "state_check_api_statecheck__name___chapter__get"
+    },
+    {
+      "path": "/api/stats",
+      "method": "get",
+      "operationId": "global_stats_api_stats_get"
+    },
+    {
+      "path": "/api/style",
+      "method": "get",
+      "operationId": "get_style_api_style_get"
+    },
+    {
+      "path": "/api/style",
+      "method": "post",
+      "operationId": "set_style_api_style_post"
+    },
+    {
+      "path": "/api/trash",
+      "method": "delete",
+      "operationId": "trash_clear_api_trash_delete"
+    },
+    {
+      "path": "/api/trash",
+      "method": "get",
+      "operationId": "trash_list_api_trash_get"
+    },
+    {
+      "path": "/api/trash/purge-expired",
+      "method": "post",
+      "operationId": "trash_purge_expired_api_trash_purge_expired_post"
+    },
+    {
+      "path": "/api/trash/{tid}",
+      "method": "delete",
+      "operationId": "trash_purge_api_trash__tid__delete"
+    },
+    {
+      "path": "/api/trash/{tid}",
+      "method": "get",
+      "operationId": "trash_get_api_trash__tid__get"
+    },
+    {
+      "path": "/api/trash/{tid}/restore",
+      "method": "post",
+      "operationId": "trash_restore_api_trash__tid__restore_post"
+    },
+    {
+      "path": "/api/usage",
+      "method": "get",
+      "operationId": "get_usage_api_usage_get"
+    },
+    {
+      "path": "/api/usage/export.xlsx",
+      "method": "get",
+      "operationId": "export_usage_xlsx_api_usage_export_xlsx_get"
+    },
+    {
+      "path": "/api/usage/report",
+      "method": "post",
+      "operationId": "usage_report_api_usage_report_post"
+    },
+    {
+      "path": "/api/usage/report/status",
+      "method": "get",
+      "operationId": "usage_report_status_api_usage_report_status_get"
+    },
+    {
+      "path": "/api/usage/summary",
+      "method": "get",
+      "operationId": "get_usage_summary_api_usage_summary_get"
+    },
+    {
+      "path": "/api/users",
+      "method": "get",
+      "operationId": "users_list_api_users_get"
+    },
+    {
+      "path": "/api/users",
+      "method": "post",
+      "operationId": "users_create_api_users_post"
+    },
+    {
+      "path": "/api/users/{name}",
+      "method": "delete",
+      "operationId": "users_delete_api_users__name__delete"
+    },
+    {
+      "path": "/api/users/{name}",
+      "method": "patch",
+      "operationId": "users_update_api_users__name__patch"
+    },
+    {
+      "path": "/api/users/{name}/password",
+      "method": "post",
+      "operationId": "users_set_password_api_users__name__password_post"
+    },
+    {
+      "path": "/api/versions/{name}/{chapter}",
+      "method": "get",
+      "operationId": "versions_overview_api_versions__name___chapter__get"
+    },
+    {
+      "path": "/api/versions/{name}/{chapter}/script",
+      "method": "get",
+      "operationId": "versions_script_api_versions__name___chapter__script_get"
+    },
+    {
+      "path": "/api/versions/{name}/{chapter}/script/archive",
+      "method": "post",
+      "operationId": "versions_script_archive_api_versions__name___chapter__script_archive_post"
+    },
+    {
+      "path": "/api/versions/{name}/{chapter}/script/{va}/diff/{vb}",
+      "method": "get",
+      "operationId": "versions_script_diff_api_versions__name___chapter__script__va__diff__vb__get"
+    },
+    {
+      "path": "/api/versions/{name}/{chapter}/script/{version_id}",
+      "method": "get",
+      "operationId": "versions_script_read_api_versions__name___chapter__script__version_id__get"
+    },
+    {
+      "path": "/api/versions/{name}/{chapter}/script/{version_id}/rollback",
+      "method": "post",
+      "operationId": "versions_script_rollback_api_versions__name___chapter__script__version_id__rollback_post"
+    },
+    {
+      "path": "/api/versions/{name}/{chapter}/shots/{shot_id}",
+      "method": "get",
+      "operationId": "versions_shot_api_versions__name___chapter__shots__shot_id__get"
+    },
+    {
+      "path": "/api/versions/{name}/{chapter}/shots/{shot_id}/choose",
+      "method": "post",
+      "operationId": "versions_shot_choose_api_versions__name___chapter__shots__shot_id__choose_post"
+    },
+    {
+      "path": "/media/{path}",
+      "method": "get",
+      "operationId": "media_media__path__get"
+    },
+    {
+      "path": "/thumb/{path}",
+      "method": "get",
+      "operationId": "media_thumb_thumb__path__get"
+    }
+  ]
+}

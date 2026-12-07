@@ -26,3 +26,24 @@ pytest>=8.0
 pytest-timeout>=2.3
 # 静态检查（CI 里跑的那个）
 ruff>=0.6
+
+# ---- 语义检索 + 人脸身份（记忆系统的向量层）----
+# 不装也能跑主流程：memory.recall() 会降级成「最近 N 条摘要」，
+# 视觉一致性检测直接跳过——不会报错，只是少了这两层能力。
+#
+# 体积实测（2026-12-08，Windows / Python 3.12）：
+#   torch (CPU)            约 1.1 GB（一定要用 CPU 索引，否则带 CUDA 超过 2.5 GB）
+#   sentence-transformers  约 250 MB（含 transformers / tokenizers / scikit-learn）
+#   insightface + onnxruntime + opencv  约 150 MB
+#   模型：bge-small-zh-v1.5 约 100 MB；InsightFace buffalo_s 约 100 MB
+#   国内建议：HF_ENDPOINT=https://hf-mirror.com
+#
+# 装法（CPU 版 torch 走官方 CPU 索引）：
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install sentence-transformers insightface onnxruntime
+#
+# 装完验证：
+#   python tools/ops/感知层自检.py
+sentence-transformers>=3.0
+insightface>=0.7
+onnxruntime>=1.16
