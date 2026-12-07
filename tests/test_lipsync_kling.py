@@ -50,6 +50,8 @@ def _setup(monkeypatch, tmp_path, pub_url="https://cdn.example/lipsync"):
     monkeypatch.setattr(config, "KLING_BASE_URL", "https://kling.example", raising=False)
     monkeypatch.setattr(config, "LIPSYNC_PUBLIC_DIR", str(pub), raising=False)
     monkeypatch.setattr(config, "LIPSYNC_PUBLIC_URL", pub_url, raising=False)
+    # 公网上传默认关闭，测试里显式打开
+    monkeypatch.setattr(config, "LIPSYNC_ALLOW_PUBLIC_UPLOAD", "1", raising=False)
     monkeypatch.setattr(config, "LIPSYNC_POLL_INTERVAL", "0", raising=False)
     monkeypatch.setattr(config, "LIPSYNC_TIMEOUT", "30", raising=False)
 
@@ -163,9 +165,26 @@ def test_kling_available_requires_key_and_public_url(monkeypatch):
     monkeypatch.setattr(config, "LIPSYNC_PROVIDER", "kling", raising=False)
     monkeypatch.setattr(config, "KLING_API_KEY", "k", raising=False)
     monkeypatch.setattr(config, "LIPSYNC_PUBLIC_URL", "", raising=False)
+    monkeypatch.setattr(config, "LIPSYNC_ALLOW_PUBLIC_UPLOAD", "1", raising=False)
     assert mod.LipSyncEdit({}).available() is False
     monkeypatch.setattr(config, "LIPSYNC_PUBLIC_URL", "https://cdn.example/x", raising=False)
     assert mod.LipSyncEdit({}).available() is True
+
+
+def test_public_upload_disabled_by_default(monkeypatch, tmp_path):
+    """安全默认值：不开 LIPSYNC_ALLOW_PUBLIC_UPLOAD 就不许把素材挂公网。"""
+    _, video, _audio = _setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(config, "LIPSYNC_ALLOW_PUBLIC_UPLOAD", "0", raising=False)
+
+    # available() 变 False
+    assert mod.LipSyncEdit({}).available() is False
+    # 硬跑也拒绝，并解释原因
+    try:
+        mod.LipSyncEdit({})._publish_media(video)
+    except RuntimeError as exc:
+        assert "公网" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("默认必须拒绝公网上传")
 
 
 def test_build_cleans_public_files_even_on_failure(monkeypatch, tmp_path):

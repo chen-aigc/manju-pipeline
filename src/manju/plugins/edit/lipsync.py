@@ -56,6 +56,16 @@ _DONE = {"done", "completed", "complete", "success", "succeeded", "finished"}
 _FAIL = {"failed", "error", "canceled", "cancelled", "rejected"}
 
 
+def _public_upload_allowed():
+    """是否允许把素材挂到公网目录（默认不允许）。
+
+    为什么默认关：静态目录可被扫描/枚举，而口型素材是成片和人声。
+    推荐姿势是 OSS 私有桶 + 15 分钟签名 URL；公网目录只作为应急开关。
+    """
+    v = str(getattr(config, "LIPSYNC_ALLOW_PUBLIC_UPLOAD", "0") or "").strip().lower()
+    return v in ("1", "true", "yes", "on")
+
+
 @register("edit", "lipsync")
 class LipSyncEdit(EditProvider):
     """先正常剪辑，再对成片做一遍口型对齐。
@@ -74,9 +84,10 @@ class LipSyncEdit(EditProvider):
         if provider == "local":
             return bool(getattr(config, "WAV2LIP_DIR", ""))
         if provider == "kling":
-            # 可灵还需要一个「公网可访问」的目录来托管视频（它不收本地文件）
+            # 可灵只收公网 URL；而把素材挂公网有暴露风险，所以必须显式开启上传开关
             return bool(getattr(config, "KLING_API_KEY", "")
-                        and getattr(config, "LIPSYNC_PUBLIC_URL", ""))
+                        and getattr(config, "LIPSYNC_PUBLIC_URL", "")
+                        and _public_upload_allowed())
         if provider == "http":
             return bool(getattr(config, "LIPSYNC_API_KEY", "")
                         and getattr(config, "LIPSYNC_ENDPOINT", ""))
@@ -241,6 +252,11 @@ class LipSyncEdit(EditProvider):
         为什么必须这样：可灵没有文件上传接口，只接受公网 URL 或它自己的 video_id。
         所以用自己服务器临时挂出去，任务结束由 _cleanup_published() 删掉。
         """
+        if not _public_upload_allowed():
+            raise RuntimeError(
+                "把素材挂到公网目录有暴露风险，默认关闭（LIPSYNC_ALLOW_PUBLIC_UPLOAD=0）。\n"
+                "推荐改用 OSS 私有桶 + 短时效签名 URL；确有需要再显式设 "
+                "LIPSYNC_ALLOW_PUBLIC_UPLOAD=1，并确保该目录不在公网可枚举。")
         pub_dir = (getattr(config, "LIPSYNC_PUBLIC_DIR", "") or "").strip()
         pub_url = (getattr(config, "LIPSYNC_PUBLIC_URL", "") or "").strip().rstrip("/")
         if not pub_dir or not pub_url:
