@@ -509,9 +509,18 @@ BLENDER_EXE = env("BLENDER_EXE", "")                # blender 可执行文件
 BLENDER_BLEND_FILE = env("BLENDER_BLEND_FILE", "")  # 3D 场景文件
 BLENDER_SAMPLES = int(env("BLENDER_SAMPLES", "64"))
 
-LIPSYNC_PROVIDER = env("LIPSYNC_PROVIDER", "")      # heygen/jianying/tencent
+LIPSYNC_PROVIDER = env("LIPSYNC_PROVIDER", "")      # local（Wav2Lip）/ http（云端或自建代理）
 LIPSYNC_API_KEY = env("LIPSYNC_API_KEY", "")
 LIPSYNC_PRICE_MIN = env("LIPSYNC_PRICE_MIN", "1.0")
+# http 形态：multipart 上传视频+音频 → 轮询 → 下载（适配 HeyGen/闪剪/智影/EMO 或自建代理）
+LIPSYNC_ENDPOINT = env("LIPSYNC_ENDPOINT", "")
+LIPSYNC_POLL_INTERVAL = env("LIPSYNC_POLL_INTERVAL", "5")   # 秒
+LIPSYNC_TIMEOUT = env("LIPSYNC_TIMEOUT", "900")             # 秒，超时放弃
+# local 形态：本地 Wav2Lip（6GB 显存建议 batch 4 / 分辨率 480）
+WAV2LIP_DIR = env("WAV2LIP_DIR", "")
+WAV2LIP_PYTHON = env("WAV2LIP_PYTHON", "")
+WAV2LIP_CHECKPOINT = env("WAV2LIP_CHECKPOINT", "")
+WAV2LIP_EXTRA_ARGS = env("WAV2LIP_EXTRA_ARGS", "")
 
 VOICE_CLONE_PROVIDER = env("VOICE_CLONE_PROVIDER", "")
 VOICE_CLONE_ID = env("VOICE_CLONE_ID", "")
