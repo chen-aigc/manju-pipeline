@@ -615,6 +615,12 @@ finally 里想重新登录再关鉴权
 
 ---
 
+> **拆完之后的教训（2026-12-07）**：原生 ES Module 不做跨文件引用检查 ——
+> api.js 里 Assets 漏了 list，但 audit 页还在调，构建不报错、
+> 只有点开那一页才炸（Assets.list is not a function）。
+> 现在有 	ests/test_frontend_api_calls.py 静态扫描「调用的方法是否定义」，
+> 删掉任一方法都会立刻变红。
+
 ## 代码现代化：1,080 处 `%` 格式化改成 f-string
 
 代码本身能跑，但有个观感问题：**三万多行里一个 f-string 都没有**，
