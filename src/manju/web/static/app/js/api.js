@@ -210,6 +210,14 @@ export const Versions = {
 };
 
 export const Assets = {
+  // list 和 get 是**同一个端点**（返回该项目/章节的全部镜头素材）。
+  // 保留两个名字是为了让调用点读起来符合语义：
+  //   audit（人工过图）在「列一遍有哪些镜」→ list
+  //   assets（素材页）在「取这一章的素材整体」→ get
+  // 2026-12-07 审核页报 "Assets.list is not a function"：拆模块时只留了 get，
+  // 调用点没跟着改，补回 list 别名（并加 test_frontend_api_calls 防再犯）。
+  list: (name, chapter) =>
+    get('/api/assets/' + encodeURIComponent(name) + '/' + chapter),
   get: (name, chapter) =>
     get('/api/assets/' + encodeURIComponent(name) + '/' + chapter),
   detail: (name, chapter, shotId) =>
