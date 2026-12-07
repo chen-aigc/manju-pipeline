@@ -385,6 +385,48 @@ def cmd_audit(args):
     return 0
 
 
+def cmd_fix(args):
+    """人工待办闭环：导出清单 → 人工补 → 导回。
+
+    和 Web 界面的「审核」「素材」页读的是同一份数据（todos.json + bad_shots.json），
+    只是给命令行/剪辑同学一个能用的表格。
+    """
+    from .core import fix_queue
+
+    projects_dir = Path(config.PROJECTS_DIR)
+
+    if args.import_:
+        applied, ignored, msgs = fix_queue.import_decisions(
+            projects_dir, args.name, args.chapter, dry_run=args.dry_run)
+        print()
+        for m in msgs:
+            print("  " + m)
+        print()
+        head = "  （演练，未写入）" if args.dry_run else "  已应用"
+        print("%s %d 项，忽略 %d 项" % (head, applied, ignored))
+        if not args.dry_run and applied:
+            print("  下一步：只重跑被标记的镜")
+            print("    python -m manju.cli run %s --chapter %d --stages image,video,edit"
+                  % (args.name, args.chapter))
+        return 0
+
+    chapter_dir, count, xlsx, js = fix_queue.export(projects_dir, args.name, args.chapter)
+    if not count:
+        print("  这个章节没有需要人工处理的项目（todos.json 和 bad_shots.json 都是空的）")
+        return 0
+
+    print()
+    print("  共 %d 项需要人工处理" % count)
+    if xlsx:
+        print("  表格：%s" % xlsx)
+    print("  数据：%s" % js)
+    print()
+    print("  怎么填：打开表格，只填「动作」列（重跑 / 人工补 / 跳过）")
+    print("  填完执行：python -m manju.cli fix %s --chapter %d --import"
+          % (args.name, args.chapter))
+    return 0
+
+
 def cmd_plugins(args):
     """插件接口规范校验。"""
     from .plugins import registry
@@ -506,6 +548,14 @@ def main(argv=None):
     s.add_argument("--cutoff", type=float, default=None,
                    help="relative 模式=离群比例(默认0.15)；absolute 模式=相似度阈值(默认0.55)")
     s.set_defaults(func=cmd_audit)
+
+    s = sub.add_parser("fix", help="人工待办：导出清单 → 人工补 → 导回")
+    s.add_argument("name")
+    s.add_argument("--chapter", type=int, default=1)
+    s.add_argument("--import", dest="import_", action="store_true",
+                   help="读回填好的表格并应用（默认是导出）")
+    s.add_argument("--dry-run", action="store_true", help="配合 --import：只打印不写入")
+    s.set_defaults(func=cmd_fix)
 
     s = sub.add_parser("plugins", help="插件接口规范校验")
     s.add_argument("--kind", default="", help="只查某一环节：image/video/tts/...")
