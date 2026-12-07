@@ -38,6 +38,45 @@ def _esc(text):
     return t
 
 
+
+# 自动探测用的候选字体：先 Windows，再 macOS，最后 Linux 常见开源字体
+_FONT_CANDIDATES = (
+    r"C:\Windows\Fonts\msyhbd.ttc",                    # Windows 微软雅黑 Bold
+    r"C:\Windows\Fonts\msyh.ttc",                      # Windows 微软雅黑
+    r"C:\Windows\Fonts\simhei.ttf",                    # Windows 黑体
+    "/System/Library/Fonts/PingFang.ttc",                 # macOS 苹方
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",  # Linux Noto Sans CJK（OFL）
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",       # Linux 文泉驿正黑（GPL+FE）
+)
+
+
+def resolve_font_file(explicit=None):
+    """决定字幕用哪个字体文件，返回可交给 ffmpeg drawtext 的转义路径（找不到返回 None）。
+
+    优先级：显式传参 > config.SUBTITLE_FONT > 内置候选列表（按平台顺序探测）。
+
+    为什么要抽成函数（原来是内联的 for 循环）：
+        出片在 Windows/服务器两种环境跑，字体路径完全不同；
+        抽出来才能单独写测试，也才能被其他字幕实现（如 libass）复用。
+    """
+    if explicit is None:
+        from . import config
+        explicit = getattr(config, "SUBTITLE_FONT", "")
+
+    candidates = []
+    if explicit:
+        candidates.append(explicit)
+    candidates.extend(_FONT_CANDIDATES)
+
+    for fp in candidates:
+        if not fp:
+            continue
+        if Path(fp).exists():
+            # ffmpeg 的 filter 参数里路径要转义：Windows 反斜杠换正斜杠、盘符冒号要转义
+            return fp.replace("\\", "/").replace(":", "\\:")
+    return None
+
+
 def burn_with_drawtext(video_path, srt_path, out_path,
                        fontsize=42, color="white", border=3):
     """逐条用 drawtext 画字幕。
@@ -51,14 +90,7 @@ def burn_with_drawtext(video_path, srt_path, out_path,
     if not entries:
         return None
 
-    # 字体文件优先指定，避免 ffmpeg 找不到系统字体
-    font_file = None
-    for fp in (r"C:\Windows\Fonts\msyhbd.ttc",
-               r"C:\Windows\Fonts\msyh.ttc",
-               r"C:\Windows\Fonts\simhei.ttf"):
-        if Path(fp).exists():
-            font_file = fp.replace("\\", "/").replace(":", "\\:")
-            break
+    font_file = resolve_font_file()
 
     filters = []
     for start, end, text in entries:
