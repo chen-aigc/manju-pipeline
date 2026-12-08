@@ -1,0 +1,61 @@
+# AI 漫剧自动化生产管线 · docker compose
+#
+# 为什么单独给一份 compose（而不是只堆 docker run 参数）：
+#   docker run 那串参数太长了 —— 端口、4 个挂载、一堆环境变量，
+#   复制粘贴错一个就起不来。compose 把「怎么跑」固化成可版本管理的文件。
+#
+# 用法：
+#   cp .env.example .env      # 填 ARK_API_KEY / VOLC_TTS_TOKEN 等
+#   docker compose up -d      # 起服务
+#   docker compose logs -f    # 看日志
+#   docker compose down       # 停
+#
+# 打开：http://127.0.0.1:8501
+#
+# 为什么 projects/models/output/logs 都挂到宿主机：
+#   容器删了数据不能没。模型（bge + CLIP + ArcFace ≈ 900MB）也不打进镜像，
+#   挂载目录只下一次、多个容器共用；否则镜像 1.5GB 起，构建和分发都慢。
+
+services:
+  manju:
+    build:
+      context: .
+      # 国内网络下 pip 解析依赖慢，默认走清华镜像；求纯净可改成 https://pypi.org/simple
+      args:
+        PIP_INDEX: https://pypi.tuna.tsinghua.edu.cn/simple
+    image: manju:local
+    container_name: manju
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+    env_file:
+      # 没配 .env 也能起来（单机自用默认不需要 key 才能开界面）；
+      # 真跑任务才需要 ARK_API_KEY 等，那时再 cp .env.example .env 填上
+      - path: .env
+        required: false
+    environment:
+      # 容器内时区，日志时间才对得上
+      TZ: Asia/Shanghai
+      PYTHONIOENCODING: utf-8
+    volumes:
+      # 项目数据 / 模型 / 产物 / 日志：容器可删，这四个目录不能丢
+      - ./projects:/app/projects
+      - ./models:/app/models
+      - ./output:/app/output
+      - ./logs:/app/logs
+    healthcheck:
+      # 服务起来要几十秒（加载配置/注册插件），所以 start_period 给足
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8501/api/health',timeout=3).status==200 else 1)"
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    # 单机自用，一台机器跑一集就够吃满；给太多并发只会抢显存/CPU
+    deploy:
+      resources:
+        limits:
+          memory: 4g
