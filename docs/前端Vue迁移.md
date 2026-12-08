@@ -124,3 +124,5 @@ npm run build          # 产物 → ../src/manju/web/static/vue/
 素材：40 镜网格（真实分镜图）+ 有图/有视频汇总
 审核：逐镜标废按钮 + 已标废计数
 ```
+
+| 文案本地化 | rontend/src/labels.js 把 provider id（deepseek/doubao/...）翻成中文（含「（火山）」这类来源说明），枚举参数翻成带取舍说明的选项；后端只给 id，翻译必须按 id 查 |
