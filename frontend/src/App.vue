@@ -12,6 +12,8 @@ const tabs = [
   { path: '/audit', label: '审核' },
   { path: '/chapter', label: '章节' },
   { path: '/logs', label: '日志' },
+  { path: '/memory', label: '记忆库' },
+  { path: '/settings', label: '设置' },
 ]
 
 const active = computed({
@@ -29,7 +31,7 @@ const active = computed({
           <el-menu-item v-for="t in tabs" :key="t.path" :index="t.path">{{ t.label }}</el-menu-item>
         </el-menu>
       </nav>
-      <el-tag effect="dark" type="success" size="small">迁移中 6/18</el-tag>
+      <el-tag effect="dark" type="success" size="small">迁移中 8/18</el-tag>
     </header>
     <main class="app-main">
       <router-view />
