@@ -27,6 +27,7 @@ const tabs = [
   { path: '/system', label: '系统' },
   { path: '/plugins', label: '插件' },
   { path: '/trash', label: '回收站' },
+  { path: '/radio', label: '电台' },
   { path: '/3d', label: '3D' },
 ]
 
@@ -45,7 +46,7 @@ const active = computed({
           <el-menu-item v-for="t in tabs" :key="t.path" :index="t.path">{{ t.label }}</el-menu-item>
         </el-menu>
       </nav>
-      <el-tag effect="dark" type="success" size="small">Vue 版 17/17</el-tag>
+      <el-tag effect="dark" type="success" size="small">Vue 版 18/18</el-tag>
     </header>
     <main class="app-main">
       <router-view />
