@@ -514,13 +514,6 @@ LIPSYNC_API_KEY = env("LIPSYNC_API_KEY", "")
 LIPSYNC_PRICE_MIN = env("LIPSYNC_PRICE_MIN", "1.0")
 # http 形态：multipart 上传视频+音频 → 轮询 → 下载（适配 HeyGen/闪剪/智影/EMO 或自建代理）
 LIPSYNC_ENDPOINT = env("LIPSYNC_ENDPOINT", "")
-# 可灵形态：它只接受公网 URL（没有文件上传接口），
-# 所以把视频临时拷到「被 nginx 暴露的目录」，任务结束即删
-LIPSYNC_PUBLIC_DIR = env("LIPSYNC_PUBLIC_DIR", "")
-LIPSYNC_PUBLIC_URL = env("LIPSYNC_PUBLIC_URL", "")
-# 安全开关：把素材挂到公网目录有暴露风险（目录可被扫描/枚举），默认关闭。
-# 推荐姿势是 OSS 私有桶 + 短时效签名 URL；这里只作为应急开关。
-LIPSYNC_ALLOW_PUBLIC_UPLOAD = env("LIPSYNC_ALLOW_PUBLIC_UPLOAD", "0")
 LIPSYNC_POLL_INTERVAL = env("LIPSYNC_POLL_INTERVAL", "5")   # 秒
 LIPSYNC_TIMEOUT = env("LIPSYNC_TIMEOUT", "900")             # 秒，超时放弃
 # local 形态：本地 Wav2Lip（6GB 显存建议 batch 4 / 分辨率 480）
