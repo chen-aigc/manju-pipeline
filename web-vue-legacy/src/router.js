@@ -12,7 +12,6 @@ import Versions from './views/Versions.vue'
 import Assets from './views/Assets.vue'
 import Trash from './views/Trash.vue'
 import Ext3D from './views/Ext3D.vue'
-import Radio from './views/Radio.vue'
 import Settings from './views/Settings.vue'
 import Monitor from './views/Monitor.vue'
 import Story from './views/Story.vue'
@@ -30,7 +29,6 @@ const router = createRouter({
     { path: '/monitor', component: Monitor, meta: { view: 'monitor', title: '实时监控' } },
     { path: '/usage', component: Usage, meta: { view: 'usage', title: '用量' } },
     { path: '/ext3d', component: Ext3D, meta: { view: 'ext3d', title: '3D 场景' } },
-    { path: '/radio', component: Radio, meta: { view: 'radio', title: '电台' } },
     { path: '/assets', component: Assets, meta: { view: 'assets', title: '素材' } },
     { path: '/versions', component: Versions, meta: { view: 'versions', title: '版本' } },
     { path: '/snapshots', component: Snapshots, meta: { view: 'snapshots', title: '快照' } },
