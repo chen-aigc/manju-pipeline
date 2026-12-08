@@ -1,0 +1,55 @@
+import axios from 'axios'
+
+// 接口层：和 legacy 版保持同一套约定（token 放 localStorage 的 manju_token），
+// 这样新旧前端可以共用同一个后端会话，切换时不用重新登录。
+const http = axios.create({ baseURL: '', timeout: 20000 })
+
+http.interceptors.request.use((cfg) => {
+  const token = localStorage.getItem('manju_token') || ''
+  if (token) cfg.headers.Authorization = 'Bearer ' + token
+  return cfg
+})
+
+http.interceptors.response.use(
+  (res) => res.data,
+  (err) => Promise.reject(new Error(err?.response?.data?.detail || err?.message || '请求失败')),
+)
+
+const enc = encodeURIComponent
+
+export const api = {
+  health: () => http.get('/api/health'),
+  projects: () => http.get('/api/projects'),
+  jobs: (limit = 10) => http.get('/api/jobs', { params: { limit } }),
+  createJob: (payload) => http.post('/api/jobs', payload),
+  jobProgress: (id) => http.get('/api/jobs/' + id + '/progress'),
+  cancelJob: (id) => http.post('/api/jobs/' + id + '/cancel'),
+  queue: () => http.get('/api/jobs/queue'),
+  chapterDetail: (name, ch) => http.get('/api/projects/' + enc(name) + '/' + ch),
+  logs: (name, ch) => http.get('/api/projects/' + enc(name) + '/' + ch + '/logs'),
+  assets: (name, ch) => http.get('/api/assets/' + enc(name) + '/' + ch),
+  reviewList: (name, ch) => http.get('/api/review/' + enc(name) + '/' + ch),
+  reviewToggle: (name, ch, shot, body = {}) =>
+    http.post('/api/review/' + enc(name) + '/' + ch + '/' + shot, body),
+  versions: (name, ch) => http.get('/api/versions/' + enc(name) + '/' + ch),
+  snapshots: (name) => http.get('/api/snapshots/' + enc(name)),
+  memory: (name) => http.get('/api/memory/' + enc(name)),
+  settings: () => http.get('/api/settings'),
+  saveSettings: (values) => http.post('/api/settings', { values }),
+  spend: () => http.get('/api/spend'),
+  usage: () => http.get('/api/usage'),
+  audit: (name, ch) => http.get('/api/audit/' + enc(name) + '/' + ch),
+  statecheck: (name, ch) => http.get('/api/statecheck/' + enc(name) + '/' + ch),
+  trash: () => http.get('/api/trash'),
+  restoreTrash: (id) => http.post('/api/trash/' + enc(id) + '/restore', {}),
+  deleteTrash: (id) => http.delete('/api/trash/' + enc(id)),
+  gpu: () => http.get('/api/gpu'),
+  plugins: () => http.get('/api/plugins'),
+  scenes3d: () => http.get('/api/3d/scenes'),
+  authStatus: () => http.get('/api/auth/status'),
+  login: (username, password) => http.post('/api/auth/login', { username, password }),
+  logout: () => http.post('/api/auth/logout', {}),
+  me: () => http.get('/api/auth/me'),
+}
+
+export default http

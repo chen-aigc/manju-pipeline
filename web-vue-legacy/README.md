@@ -1,0 +1,54 @@
+# web-vue-legacy：用「旧界面备份」做的保真 Vue 版
+
+**目标**：把 legacy 单文件前端（`src/manju/web/static/legacy/index.html`，222 KB / 6,112 行 / 131 个函数）
+原样迁移成 Vue3 工程，**视觉与导航顺序完全不变**；验证没问题后再决定是否替换默认入口。
+
+## 为什么单独建一个工程，而不是改现有 `frontend/`
+
+```
+frontend/        18 页新设计的 Vue 版（素材/审核/账本/审计…），已经在用
+web-vue-legacy/  保真版：复用 legacy 的 4 个 CSS + 18 个 view 的原始 HTML
+```
+
+- 两套互不干扰：新功能继续在 `frontend/`，保真版用来「平滑替换旧前端」
+- 出问题一条命令切回旧前端（旧前端文件完全没动）
+
+## 目录
+
+```
+web-vue-legacy/
+├── src/
+│   ├── App.vue          外壳：header + nav（顺序与 legacy 一致）+ 登录遮罩 + 主题切换
+│   ├── router.js        18 条路由（hash 路由，挂静态目录刷新不 404）
+│   ├── api.js           接口层（token 约定与 legacy 相同：localStorage['manju_token']）
+│   ├── css/             直接复制 legacy 的 base/layout/components/responsive
+│   └── views/*.vue      18 个页面：HTML 从 legacy 的 <section id="view-X"> 原样抽取
+├── dist-legacy/         构建产物（已 gitignore）
+└── vite.config.js       开发端口 5180，/api 代理到 8501
+```
+
+## 当前进度（2026-12-09）
+
+| 状态 | 内容 |
+|---|---|
+| ✅ 已完成 | 工程骨架、18 个页面组件、导航/主题/登录壳、CSS 保真、构建通过（CSS 11.7 KB / JS 72.8 KB gzip） |
+| ⏳ 待接 | 各页面的动态数据与交互（首页的统计条、环境告警、费用预估；任务进度轮询；素材/审核的操作按钮…） |
+
+**验证方式**：构建产物复制到 `src/manju/web/static/vue-legacy/`，同源访问
+`/static/vue-legacy/index.html`，与 `/static/legacy/index.html` 截图逐页对比。
+
+## 开发
+
+```bash
+cd web-vue-legacy
+npm install          # 走 .npmrc 里的 npmmirror
+npm run dev          # http://localhost:5180，#/ 首页
+npm run build        # 产物 dist-legacy/
+```
+
+## 迁移原则
+
+1. **HTML 不重写**：直接沿用 legacy 的 class 与结构，样式表也同一份 —— 保证「换掉后看起来没变」
+2. **DOM 查询换成响应式**：`document.querySelector('#homeStats').innerHTML = ...` → `ref` + 模板
+3. **接口不变**：路径、参数、返回结构都不动（`api.js` 是同一批端点）
+4. **逐页替换，可回退**：一页验证通过再切这一页，旧前端保留到全部迁完
