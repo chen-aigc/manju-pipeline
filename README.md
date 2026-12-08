@@ -1374,7 +1374,7 @@ docker build --build-arg PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple \
 manju/
 ```
 ├── src/manju/              产品代码 35,711 行
-│   ├── core/               48 个核心模块
+│   ├── core/               49 个核心模块
 │   │   ├── orchestrator/       编排器包（2,052 行 / 6 个 mixin）
 │   │   ├── store.py            跨进程状态同步
 │   │   ├── lock.py             文件锁（双平台）
