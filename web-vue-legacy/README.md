@@ -31,11 +31,13 @@ web-vue-legacy/
 
 | 状态 | 内容 |
 |---|---|
-| ✅ 已完成 | 工程骨架、18 个页面组件、导航/主题/登录壳、CSS 保真、构建通过（CSS 11.7 KB / JS 72.8 KB gzip） |
-| ⏳ 待接 | 各页面的动态数据与交互（首页的统计条、环境告警、费用预估；任务进度轮询；素材/审核的操作按钮…） |
+| ✅ 已完成 | 工程骨架、18 个页面组件、导航/主题/登录壳、CSS 保真、构建通过 |
+| ✅ 首页已接 | 统计条（/api/stats）、环境告警（/api/health 的 comfyui/llm）、新建剧集（模板按钮 / 镜头数双向联动 / 引擎选择折叠区 / POST /api/jobs 后跳进度页）、费用预估（6 档 tier + /api/estimate 明细与区间）、我的项目（封面+集数角标+点击进章节）、最近任务（状态 chip） |
+| ⏳ 待接 | 进度页轮询、素材网格、审核标废、记忆/日志/版本/快照/回收站/设置/用户 |
 
 **验证方式**：构建产物复制到 `src/manju/web/static/vue-legacy/`，同源访问
-`/static/vue-legacy/index.html`，与 `/static/legacy/index.html` 截图逐页对比。
+`/static/vue-legacy/index.html`，与 `/static/legacy/index.html` 逐页截图对比。
+首页已对齐（统计 1/1/1/0.0000、ComfyUI 告警、预估 ¥203.20 逐项明细、项目卡片、最近任务）。
 
 ## 开发
 
