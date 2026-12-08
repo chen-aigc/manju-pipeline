@@ -56,16 +56,6 @@ _DONE = {"done", "completed", "complete", "success", "succeeded", "finished"}
 _FAIL = {"failed", "error", "canceled", "cancelled", "rejected"}
 
 
-def _public_upload_allowed():
-    """是否允许把素材挂到公网目录（默认不允许）。
-
-    为什么默认关：静态目录可被扫描/枚举，而口型素材是成片和人声。
-    推荐姿势是 OSS 私有桶 + 15 分钟签名 URL；公网目录只作为应急开关。
-    """
-    v = str(getattr(config, "LIPSYNC_ALLOW_PUBLIC_UPLOAD", "0") or "").strip().lower()
-    return v in ("1", "true", "yes", "on")
-
-
 @register("edit", "lipsync")
 class LipSyncEdit(EditProvider):
     """先正常剪辑，再对成片做一遍口型对齐。
@@ -74,20 +64,14 @@ class LipSyncEdit(EditProvider):
     管线会自动退回普通剪辑，不会报错。
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # 可灵只收公网 URL：临时把视频拷到公网目录，任务结束必须删掉
-        self._published = []
-
     def available(self):
         provider = (getattr(config, "LIPSYNC_PROVIDER", "") or "").strip().lower()
         if provider == "local":
             return bool(getattr(config, "WAV2LIP_DIR", ""))
         if provider == "kling":
-            # 可灵只收公网 URL；而把素材挂公网有暴露风险，所以必须显式开启上传开关
-            return bool(getattr(config, "KLING_API_KEY", "")
-                        and getattr(config, "LIPSYNC_PUBLIC_URL", "")
-                        and _public_upload_allowed())
+            # 可灵只收公网 URL —— 素材托管靠 OSS 签名 URL（推荐）或公网目录（应急）
+            from ...core import media_upload
+            return bool(getattr(config, "KLING_API_KEY", "")) and media_upload.available()
         if provider == "http":
             return bool(getattr(config, "LIPSYNC_API_KEY", "")
                         and getattr(config, "LIPSYNC_ENDPOINT", ""))
@@ -252,25 +236,10 @@ class LipSyncEdit(EditProvider):
         为什么必须这样：可灵没有文件上传接口，只接受公网 URL 或它自己的 video_id。
         所以用自己服务器临时挂出去，任务结束由 _cleanup_published() 删掉。
         """
-        if not _public_upload_allowed():
-            raise RuntimeError(
-                "把素材挂到公网目录有暴露风险，默认关闭（LIPSYNC_ALLOW_PUBLIC_UPLOAD=0）。\n"
-                "推荐改用 OSS 私有桶 + 短时效签名 URL；确有需要再显式设 "
-                "LIPSYNC_ALLOW_PUBLIC_UPLOAD=1，并确保该目录不在公网可枚举。")
-        pub_dir = (getattr(config, "LIPSYNC_PUBLIC_DIR", "") or "").strip()
-        pub_url = (getattr(config, "LIPSYNC_PUBLIC_URL", "") or "").strip().rstrip("/")
-        if not pub_dir or not pub_url:
-            raise RuntimeError(
-                "可灵只接受公网视频 URL。请在 .env 配 LIPSYNC_PUBLIC_DIR（本地目录）"
-                "与 LIPSYNC_PUBLIC_URL（nginx 对应的公网前缀）；"
-                "不想暴露服务器就改用 LIPSYNC_PROVIDER=local（Wav2Lip，纯本地）")
-        d = Path(pub_dir)
-        d.mkdir(parents=True, exist_ok=True)
-        name = "%s_%s" % (uuid.uuid4().hex[:12], Path(video_path).name)
-        target = d / name
-        shutil.copyfile(Path(video_path), target)
-        self._published.append(target)
-        return "%s/%s" % (pub_url, name)
+        # 素材托管统一走 core/media_upload：
+        #   oss（私有桶 + 签名 URL，推荐）/ public_dir（公网目录，应急开关）
+        from ...core import media_upload
+        return media_upload.publish(str(video_path), prefix_hint=Path(video_path).stem)
 
     def _kling_sound(self, audio_path):
         """音频优先 Base64（≤4MB 原始大小，留足余量）；超了走公网目录。"""
@@ -290,12 +259,8 @@ class LipSyncEdit(EditProvider):
         return max(2000, int(secs * 1000))
 
     def _cleanup_published(self):
-        for p in self._published:
-            try:
-                Path(p).unlink(missing_ok=True)
-            except Exception:  # noqa: BLE001
-                pass
-        self._published.clear()
+        from ...core import media_upload
+        media_upload.cleanup()
 
     # ================================================================ 本地 Wav2Lip
     def _align_local(self, video_path, audio_path, chapter_dir):
