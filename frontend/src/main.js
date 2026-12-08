@@ -1,9 +1,14 @@
 import { createApp } from 'vue'
+import ElementPlus from 'element-plus'
+import 'element-plus/dist/index.css'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import App from './App.vue'
 import router from './router'
 import './style.css'
 
-// 2026-12-08：不再全量引入 Element Plus。
-// 组件由 unplugin-vue-components 按需自动引入（含样式），
-// 语言包在 App.vue 里用 el-config-provider 挂上，避免全量注册。
-createApp(App).use(router).mount('#app')
+// 为什么这里注入 Element Plus 而不是按需引入：
+// 这是「渐进式迁移」的第一版，先求能跑、能演示；体积问题等页面稳定后再做按需。
+createApp(App)
+  .use(ElementPlus, { locale: zhCn })
+  .use(router)
+  .mount('#app')
