@@ -125,7 +125,7 @@ def concat_audio(paths, out_path):
     """把多段音频按顺序拼成一条。
 
     注意：这里必须用**绝对路径**写 concat 列表。
-    ffmpeg 解析 ile 行时，相对路径是相对「list 文件所在目录」算的，
+    ffmpeg 解析 list 文件里的 file 行时，相对路径是相对「list 文件所在目录」算的，
     而 list 文件就放在 out_path 旁边（audio/ 目录）。
     如果传进来的是相对路径 projects/x/chapter_001/audio/s01_01.mp3，
     ffmpeg 会拼成 audio/projects/x/chapter_001/audio/s01_01.mp3 —— 打不开。
