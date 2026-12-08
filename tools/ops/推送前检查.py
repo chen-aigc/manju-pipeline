@@ -151,6 +151,11 @@ def main():
     ok &= run("ruff check src tests", [PY, "-m", "ruff", "check", "src", "tests"])
 
     print()
+    print("[4.5] 前端注释密度（frontend/src ≥8%，页面 ≥5%）")
+    ok &= run("前端注释检查", [PY, "-X", "utf8",
+                             str(ROOT / "tools" / "ops" / "前端注释检查.py")])
+
+    print()
     print("[5] 仓库卫生（不该被跟踪的文件）")
     out = subprocess.run(["git", "ls-files"], cwd=str(ROOT), capture_output=True,
                          text=True, encoding="utf-8").stdout
