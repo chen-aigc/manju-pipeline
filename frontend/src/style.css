@@ -137,3 +137,20 @@ body {
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .detail-item { background: #f8fafc; border: 1px solid #eef2f7; border-radius: 10px; padding: 10px 12px; font-size: 13px; }
 .detail-item b { display: block; margin-top: 4px; font-size: 15px; color: #1e3c72; }
+.login-wrap {
+  min-height: calc(100vh - 70px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.login-card {
+  width: 380px;
+  max-width: 92vw;
+  background: #fff;
+  border-radius: 18px;
+  box-shadow: 0 12px 32px rgba(30, 60, 114, 0.12);
+  padding: 28px 26px 22px;
+  text-align: center;
+}
+.login-logo { font-size: 40px; margin-bottom: 6px; }
+.login-card h2 { margin: 0 0 4px; color: #1e3c72; font-size: 20px; }
