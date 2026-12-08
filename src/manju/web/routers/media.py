@@ -16,10 +16,11 @@
     /static 的 app.mount() 留在 server.py —— mount 顺序会影响兜底页优先级，
     等路由拆完再统一处理更安全。
 """
+import os
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from ..paths import projects_dir, STATIC_DIR
 from ..paths import safe_rel as _safe_rel
@@ -62,14 +63,26 @@ def _thumb_for(src: Path) -> Path:
 
 
 # ---------------------------------------------------------------- 路由
-@router.get("/", response_class=HTMLResponse)
+@router.get("/")
 def index():
-    """首页。
+    """首页入口。
 
-    优先新前端（static/app/index.html），没有再退回旧版
-    （static/legacy/index.html）。旧版是按单文件写的，保留它是为了
-    万一新版某个页面出问题，还能对照着用。
+    优先级（2026-12-09 起）：保真 Vue 版 → 原生版 → legacy 单文件。
+
+    为什么用重定向而不是直接读 HTML 返回：
+        vue-legacy/index.html 里资源是相对路径（./assets/xxx），
+        只有在 /static/vue-legacy/ 这个 URL 下才解析得对；
+        直接在 "/" 返回它的内容会让资源 404。
+
+    为什么留开关：
+        新前端万一某个页面出问题，设 MANJU_WEB_ENTRY=legacy 重启即回到旧前端，
+        不用改代码、也不用删文件。
     """
+    entry = (os.environ.get("MANJU_WEB_ENTRY") or "").strip().lower()
+    vue_index = STATIC_DIR / "vue-legacy" / "index.html"
+    if entry not in ("legacy", "app", "classic") and vue_index.exists():
+        return RedirectResponse("/static/vue-legacy/index.html", status_code=307)
+
     for rel in ("app/index.html", "legacy/index.html", "index.html"):
         p = STATIC_DIR / rel
         if p.exists():
