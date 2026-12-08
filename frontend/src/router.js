@@ -10,6 +10,12 @@ import Queue from './views/Queue.vue'
 import Versions from './views/Versions.vue'
 import Spend from './views/Spend.vue'
 import AuditReport from './views/AuditReport.vue'
+import System from './views/System.vue'
+import Plugins from './views/Plugins.vue'
+import Trash from './views/Trash.vue'
+import Scenes3D from './views/Scenes3D.vue'
+import StateCheck from './views/StateCheck.vue'
+import Report from './views/Report.vue'
 import Login from './views/Login.vue'
 
 // 用 hash 路由：挂到 FastAPI 静态目录下 /vue/index.html#/assets 也能直接刷新，
@@ -29,6 +35,12 @@ const router = createRouter({
     { path: '/versions', name: 'versions', component: Versions, meta: { title: '版本' } },
     { path: '/spend', name: 'spend', component: Spend, meta: { title: '账单' } },
     { path: '/audit-report', name: 'audit-report', component: AuditReport, meta: { title: '审计' } },
+    { path: '/report', name: 'report', component: Report, meta: { title: '报告' } },
+    { path: '/system', name: 'system', component: System, meta: { title: '系统' } },
+    { path: '/plugins', name: 'plugins', component: Plugins, meta: { title: '插件' } },
+    { path: '/statecheck', name: 'statecheck', component: StateCheck, meta: { title: '巡检' } },
+    { path: '/trash', name: 'trash', component: Trash, meta: { title: '回收站' } },
+    { path: '/3d', name: '3d', component: Scenes3D, meta: { title: '3D' } },
   ],
 })
 
