@@ -22,6 +22,26 @@
 
 <sub>上图是 21 镜视频里的「拔剑」镜头的 3 秒片段（GitHub 会把 GIF 自动播放）</sub>
 
+![管理台：素材 → 审计 → 账单 → 系统](docs/images/demo_管理台.gif)
+
+<sub>管理台（Vue3，18 页）：素材网格 → 一致性审计（OK 34 / FAIL 6）→ 成本账本（850 次调用）→ 系统状态</sub>
+
+![成片片段：雪夜](docs/images/demo_成片片段.gif)
+
+<sub>成片片段（5 秒，管线真实产出）</sub>
+
+## 一键启动（Docker）
+
+```bash
+git clone https://github.com/chen-aigc/manju-pipeline.git && cd manju-pipeline
+cp .env.example .env          # 填 ARK_API_KEY / VOLC_TTS_TOKEN（不填也能开界面，跑任务才需要）
+docker compose up -d          # 起服务
+# 打开 http://127.0.0.1:8501
+```
+
+<sub>`projects/` `models/` `output/` `logs/` 四个目录挂到宿主机 —— 容器可删，数据不能丢；
+模型（bge + CLIP + ArcFace ≈ 900MB）不打进镜像，只下一次、多个容器共用。</sub>
+
 | 想先看什么 | 去哪 |
 |---|---|
 | 完整成片（85 秒，带配音） | [成片交付说明](output/成片交付/说明.md) |
