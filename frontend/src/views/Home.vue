@@ -1,8 +1,4 @@
 <script setup>
-// 总览页：新建剧集 + 项目卡片 + 最近任务。
-// 数据来自 /api/projects（带封面缩略图）和 /api/jobs?limit=10。
-// 坑：job.progress 是 {done, total} 对象，不是百分比，得前端自己算。
-
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 
@@ -76,10 +72,6 @@ function pct(row) {
 }
 
 onMounted(load)
-// 维护要点：
-// 1. createJob 的 stages 是「这次要跑到哪一步」，不是「跳过哪一步」—— 语义别反；
-// 2. 项目接口返回带封面缩略图（cover_thumb），用它做卡片，别用 cover 原图（原图几 MB）；
-// 3. /api/jobs 返回的 progress 是 {done,total}，百分比要前端算（pct 函数）。
 </script>
 
 <template>
