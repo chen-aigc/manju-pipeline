@@ -1,8 +1,4 @@
 <script setup>
-// 一致性审计页：整集 OK/WARN/FAIL 计数 + 逐镜离群分数。
-// 数据来自 /api/audit/{name}/{chapter}，判断逻辑是「批内找异类」而非绝对阈值 ——
-// 同一角色同一场景的图应该聚在一起，离群的那几镜多半是换脸或偏色。
-
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 
@@ -59,10 +55,6 @@ onMounted(async () => {
   await loadProjects()
   await load()
 })
-// 维护要点：
-// 1. 一致性分数来自 /api/audit，镜头的 path 是磁盘绝对路径，必须映射成 /media 才能显示；
-// 2. 级别是后端大写（OK/WARN/FAIL），新增级别时记得同步 levelType 的映射；
-// 3. 这一页刻意不做「按分数排序」以外的事 —— 阈值判断在出图阶段，页面只负责看结果。
 </script>
 
 <template>
