@@ -2,33 +2,14 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import Home from './views/Home.vue'
 import Assets from './views/Assets.vue'
 import Audit from './views/Audit.vue'
-import Chapter from './views/Chapter.vue'
-import Logs from './views/Logs.vue'
-import Login from './views/Login.vue'
 
 // 用 hash 路由：挂到 FastAPI 静态目录下 /vue/index.html#/assets 也能直接刷新，
 // 不需要服务端补 rewrite（和原生版一样，部署零配置）。
-const router = createRouter({
+export default createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/login', name: 'login', component: Login, meta: { title: '登录', public: true } },
     { path: '/', name: 'home', component: Home, meta: { title: '总览' } },
     { path: '/assets', name: 'assets', component: Assets, meta: { title: '素材' } },
     { path: '/audit', name: 'audit', component: Audit, meta: { title: '审核' } },
-    { path: '/chapter', name: 'chapter', component: Chapter, meta: { title: '章节' } },
-    { path: '/logs', name: 'logs', component: Logs, meta: { title: '日志' } },
   ],
 })
-
-// 守卫只在「后端开了鉴权」时才拦：状态在 App 启动时拉一次缓存到 localStorage，
-// 避免每次跳转都请求 /api/auth/status。
-router.beforeEach((to) => {
-  const enabled = localStorage.getItem('manju_auth_enabled') === '1'
-  const token = localStorage.getItem('manju_token') || ''
-  if (enabled && !token && !to.meta.public) {
-    return { name: 'login', query: { redirect: to.fullPath } }
-  }
-  return true
-})
-
-export default router
