@@ -417,3 +417,6 @@ coverage.json
 *.err
 _pt.xml
 _comfyui_*.log
+
+# 保真 Vue 版的临时构建产物（构建时复制，不入库）
+src/manju/web/static/vue-legacy/
