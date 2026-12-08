@@ -1,4 +1,8 @@
 <script setup>
+// 队列页：运行中/排队中任务、最大并发、单任务取消。
+// 数据来自 /api/jobs/queue；改并发走 POST /api/jobs/concurrency。
+// 单机自用并发给 1~2 就够，多了只会抢显存/CPU。
+
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 
@@ -45,6 +49,10 @@ function pct(row) {
 }
 
 onMounted(load)
+// 维护要点：
+// 1. 改并发的 POST 是「全局设置」不是「本页筛选」，保存后会影响所有任务调度；
+// 2. running 和 queued 分开两张表：混在一起看不出「卡住」还是「没轮到」；
+// 3. 取消按钮只对 running 有意义，queued 直接撤回即可（后端会处理）。
 </script>
 
 <template>

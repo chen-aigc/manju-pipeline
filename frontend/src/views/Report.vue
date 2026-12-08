@@ -1,4 +1,8 @@
 <script setup>
+// 交付报告页：把素材/审核/成本/成片四份数据合成一张交付检查单。
+// 数据来自 /api/assets + /api/audit + /api/projects/{name}/{chapter} + /logs。
+// 坑：成本从 logs 的 cost_si 累加（chapterDetail.cost 对老数据是 0）。
+
 import { ref, onMounted, computed } from 'vue'
 import { api } from '../api'
 
@@ -25,6 +29,8 @@ async function load() {
   try {
     const [a, au, d, lg] = await Promise.all([
       api.assets(name.value, chapter.value),
+      // 审计/章节/日志都可能没跑过（老项目只有素材），
+      // 这里用 catch 吞掉是故意的：报告页不该因为缺一份数据整页打不开。
       api.audit(name.value, chapter.value).catch(() => null),
       api.chapterDetail(name.value, chapter.value).catch(() => null),
       api.logs(name.value, chapter.value).catch(() => null),
@@ -44,6 +50,8 @@ function projectName(p) {
   return typeof p === 'string' ? p : (p.name || '')
 }
 
+// summary 由后端算好（total / with_still / with_video / with_audio / complete_pct），
+// 前端不再重复统计，避免口径不一致。
 const sum = () => (assets.value && assets.value.summary) || {}
 const stats = () => (audit.value && audit.value.consistency && audit.value.consistency.stats) || {}
 // 成本口径：chapterDetail.cost 是空的（老数据），真实扣费在 logs 每条事件的 cost_si（万分之一元）

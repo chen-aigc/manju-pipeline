@@ -1,4 +1,8 @@
 <script setup>
+// 巡检页：state.json 记录 vs 磁盘实际文件，找出「记了没做 / 做了没记」。
+// 数据来自 /api/statecheck/{name}/{chapter}。
+// 坑：issues 字段是 level/code/msg/detail，级别是大写 INFO/WARN/ERROR。
+
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 
@@ -33,6 +37,8 @@ function projectName(p) {
   return typeof p === 'string' ? p : (p.name || '')
 }
 
+// issues 的级别是后端大写（INFO/WARN/ERROR），这里统一转小写再判断颜色；
+// summary.by_status 是 {ok: n, degraded: n}，直接 JSON 出来没法读，要格式化。
 const summary = () => (data.value && data.value.summary) || {}
 const issues = () => (data.value && data.value.issues) || []
 

@@ -1,4 +1,8 @@
 <script setup>
+// 素材页：一集 40 镜的静帧网格 + 有图/有视频汇总。
+// 数据来自 /api/assets/{name}/{chapter}（shot 的 files.still 是磁盘绝对路径）。
+// 坑：绝对路径浏览器打不开，必须映射成 /media/<项目>/chapter_00X/images/<文件名>。
+
 import { ref, onMounted, computed } from 'vue'
 import { api } from '../api'
 
@@ -50,6 +54,8 @@ function stillUrl(s) {
   return '/media/' + encodeURIComponent(name.value) + '/chapter_' + ch + '/images/' + f.name
 }
 
+// 只统计「真的能显示出图」的镜数：接口里 with_still 是后端数的，
+// 这里按前端实际能拼出 URL 的再数一遍，两边不一致时以页面为准。
 const withImage = computed(() => shots.value.filter((s) => stillUrl(s)).length)
 
 onMounted(async () => {

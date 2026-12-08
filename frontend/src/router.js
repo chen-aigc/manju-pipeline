@@ -46,6 +46,8 @@ const router = createRouter({
 
 // 守卫只在「后端开了鉴权」时才拦：状态在 App 启动时拉一次缓存到 localStorage，
 // 避免每次跳转都请求 /api/auth/status。
+// 守卫只在后端真的开了鉴权时才拦：状态缓存在 localStorage（App 启动时刷一次），
+// 否则每次跳转都要多打一次 /api/auth/status，单机自用没必要。
 router.beforeEach((to) => {
   const enabled = localStorage.getItem('manju_auth_enabled') === '1'
   const token = localStorage.getItem('manju_token') || ''
