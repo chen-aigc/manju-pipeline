@@ -1,0 +1,136 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #f4f7f9;
+  font-family: -apple-system, 'Microsoft YaHei', sans-serif;
+  color: #1f2d3d;
+}
+
+/* 顶部栏：沿用原版深蓝渐变，保持视觉连续 */
+.app-header {
+  background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+  color: #fff;
+  padding: 14px 22px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.app-header h1 {
+  font-size: 18px;
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+
+.app-header .version {
+  font-size: 12px;
+  opacity: 0.75;
+  font-weight: 400;
+}
+
+.app-nav {
+  flex: 1;
+}
+
+.app-nav .el-menu {
+  background: transparent;
+  border: none;
+}
+
+.app-nav .el-menu-item {
+  color: rgba(255, 255, 255, 0.78);
+  border-radius: 8px;
+  height: 40px;
+  line-height: 40px;
+}
+
+.app-nav .el-menu-item.is-active,
+.app-nav .el-menu-item:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.app-main {
+  padding: 20px 22px 40px;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.section-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e3c72;
+  margin: 0 0 12px;
+}
+
+.card {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
+  padding: 18px 20px;
+  margin-bottom: 18px;
+}
+
+.toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.muted {
+  color: #909399;
+  font-size: 13px;
+}
+
+.shot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 14px;
+}
+
+.shot-card {
+  border: 1px solid #ebeef5;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+  transition: box-shadow 0.2s;
+}
+
+.shot-card:hover {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+}
+
+.shot-card img {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  object-fit: cover;
+  background: #f5f7fa;
+  display: block;
+}
+
+.shot-meta {
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.shot-bad {
+  outline: 2px solid #f56c6c;
+}
+
+.proj-row { display: flex; gap: 14px; flex-wrap: wrap; }
+.proj-item { display: flex; gap: 10px; align-items: center; border: 1px solid #ebeef5; border-radius: 12px; padding: 8px 12px 8px 8px; min-width: 240px; }
+.proj-cover { width: 48px; height: 48px; border-radius: 8px; overflow: hidden; flex: none; }
+.proj-meta { font-size: 13px; line-height: 1.6; }
