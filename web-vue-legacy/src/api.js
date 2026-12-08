@@ -19,29 +19,15 @@ const enc = encodeURIComponent
 
 export const api = {
   health: () => http.get('/api/health'),
-  stats: () => http.get('/api/stats'),
-  estimate: (body) => http.post('/api/estimate', body),
   projects: () => http.get('/api/projects'),
   jobs: (limit = 10) => http.get('/api/jobs', { params: { limit } }),
-  job: (id) => http.get('/api/jobs/' + id),
-  jobProgress: (id) => http.get('/api/jobs/' + id + '/progress'),
   createJob: (payload) => http.post('/api/jobs', payload),
+  jobProgress: (id) => http.get('/api/jobs/' + id + '/progress'),
   cancelJob: (id) => http.post('/api/jobs/' + id + '/cancel'),
   queue: () => http.get('/api/jobs/queue'),
-  // 素材
-  assets: (name, ch) => http.get('/api/assets/' + enc(name) + '/' + ch),
-  assetDetail: (name, ch, shot) => http.get('/api/assets/' + enc(name) + '/' + ch + '/' + shot),
-  restoreVariant: (name, ch, shot, version) =>
-    http.post('/api/assets/' + enc(name) + '/' + ch + '/' + shot + '/restore', { version }),
-  // 批量操作
-  batchPreview: (name, ch, body) => http.post('/api/batch/' + enc(name) + '/' + ch + '/preview', body),
-  batchExec: (name, ch, body) => http.post('/api/batch/' + enc(name) + '/' + ch + '/execute', body),
-  // 人工素材 / 素材包
-  organizeManual: (name, ch) => http.post('/api/manual/organize', { project: name, chapter: ch }),
-  exportPack: (name, ch) => http.post('/api/pack/export', { project: name, chapter: ch }),
-  // 其他页面
   chapterDetail: (name, ch) => http.get('/api/projects/' + enc(name) + '/' + ch),
   logs: (name, ch) => http.get('/api/projects/' + enc(name) + '/' + ch + '/logs'),
+  assets: (name, ch) => http.get('/api/assets/' + enc(name) + '/' + ch),
   reviewList: (name, ch) => http.get('/api/review/' + enc(name) + '/' + ch),
   reviewToggle: (name, ch, shot, body = {}) =>
     http.post('/api/review/' + enc(name) + '/' + ch + '/' + shot, body),
@@ -53,8 +39,6 @@ export const api = {
   spend: () => http.get('/api/spend'),
   usage: () => http.get('/api/usage'),
   audit: (name, ch) => http.get('/api/audit/' + enc(name) + '/' + ch),
-  projectAudit: (name, ch) => http.get('/api/projects/' + enc(name) + '/' + ch + '/audit'),
-  runAudit: (name, ch, mode, cutoff) => http.post('/api/projects/' + enc(name) + '/' + ch + '/audit?mode=' + mode + '&cutoff=' + cutoff),
   statecheck: (name, ch) => http.get('/api/statecheck/' + enc(name) + '/' + ch),
   trash: () => http.get('/api/trash'),
   restoreTrash: (id) => http.post('/api/trash/' + enc(id) + '/restore', {}),
