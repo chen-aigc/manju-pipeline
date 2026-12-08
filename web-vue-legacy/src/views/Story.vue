@@ -1,118 +1,48 @@
 <script setup>
-// 剧情状态（从 legacy 迁移）：story_state.json 的逐镜角色/场景/情绪 + 剧情摘要 + 规则。
-// 用途：查「这个角色这场戏为什么穿这件衣服」，以及给下一集继承设定。
-import { ref, onMounted } from 'vue'
-import { api } from '../api'
-
-const projects = ref([])
-const name = ref('')
-const chapters = ref([])
-const chapter = ref(1)
-const data = ref(null)
-const msg = ref('')
-const onlyEmpty = ref(false)
-
-const projectName = (p) => (typeof p === 'string' ? p : p.name || '')
-const shotRows = () => {
-  const shots = (data.value && data.value.shots) || {}
-  const rows = Object.entries(shots).map(([k, v]) => ({ shot: k, ...(v || {}) }))
-  return onlyEmpty.value ? rows.filter((r) => !r.characters || !Object.keys(r.characters).length) : rows
-}
-
-async function loadProjects() {
-  try {
-    const p = await api.projects()
-    projects.value = Array.isArray(p) ? p : p.projects || []
-    if (projects.value.length) {
-      name.value = projectName(projects.value[0])
-      syncChapters()
-    }
-  } catch (e) {
-    msg.value = '读取项目失败：' + e.message
-  }
-}
-
-function syncChapters() {
-  const p = projects.value.find((x) => projectName(x) === name.value)
-  chapters.value = (p && p.chapters) || []
-  chapter.value = chapters.value.length ? chapters.value[0].chapter : 1
-}
-
-async function load() {
-  if (!name.value) return
-  msg.value = ''
-  try {
-    data.value = await api.story(name.value, chapter.value)
-  } catch (e) {
-    msg.value = '读取失败：' + e.message
-    data.value = null
-  }
-}
-
-function onProjectChange() {
-  syncChapters()
-  load()
-}
-
-onMounted(async () => {
-  await loadProjects()
-  await load()
-})
+// 剧情（从 legacy 单文件迁移，HTML 原样保留以保证视觉一致）
+// TODO: 把写死的 DOM 换成响应式数据 + 接接口（接口清单见 backend routers）
 </script>
 
 <template>
-  <section id="view-story">
+<section id="view-story">
     <div class="panel">
-      <div style="display: flex; align-items: center; margin-bottom: 10px">
-        <h2 style="margin: 0">剧情状态</h2>
-        <button class="ghost" style="margin-left: auto" @click="load">刷新</button>
-      </div>
+      <h2>剧情状态（服装 / 伤痕跨镜传递）</h2>
       <div class="row">
-        <div style="flex: 0 0 200px">
+        <div style="flex:0 0 200px">
           <label>项目</label>
-          <select v-model="name" @change="onProjectChange">
-            <option v-for="p in projects" :key="projectName(p)" :value="projectName(p)">{{ projectName(p) }}</option>
-          </select>
+          <select id="storyProject"></select>
         </div>
-        <div style="flex: 0 0 120px">
+        <div style="flex:0 0 120px">
           <label>集</label>
-          <select v-model.number="chapter" @change="load">
-            <option v-for="c in chapters" :key="c.chapter" :value="c.chapter">第 {{ c.chapter }} 集</option>
-          </select>
+          <select id="storyChapter"></select>
         </div>
-        <div style="display: flex; align-items: flex-end; gap: 8px">
-          <label style="display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap">
-            <input v-model="onlyEmpty" type="checkbox"> 只看没记录角色/场景的镜
-          </label>
+        <div style="display:flex; align-items:flex-end; gap:8px;">
+          <button class="ghost" id="btnStoryReload">刷新</button>
+          <button class="ghost" id="btnStoryReset">清除状态</button>
         </div>
       </div>
-      <p class="muted">{{ msg || 'story_state 记录每镜的角色情绪、服装、场景；跑下一集时可继承。' }}</p>
-      <p v-if="data && data.summary" style="font-size: 13px; line-height: 1.8">{{ data.summary }}</p>
-      <p v-if="data && !data.exists" class="muted">这一集还没有剧情状态文件（跑过剧本后生成）</p>
+      <p class="muted" id="storyMeta"></p>
+      <div class="scroll-box" style="max-height:520px; overflow:auto; margin-top:10px;">
+        <table class="tbl"><thead>
+          <tr><th>镜头</th><th>场景</th><th>角色</th><th>服装</th>
+              <th>伤痕</th><th>污迹</th><th>发型</th><th>光线</th></tr>
+        </thead><tbody id="storyBody"></tbody></table>
+      </div>
     </div>
 
     <div class="panel">
-      <h2>逐镜状态（{{ shotRows().length }}）</h2>
-      <div class="scroll-box" style="max-height: 620px; overflow: auto">
-        <table class="tbl">
-          <thead><tr><th>镜</th><th>场景</th><th>角色 / 情绪 / 服装</th></tr></thead>
-          <tbody>
-            <tr v-for="r in shotRows()" :key="r.shot">
-              <td>{{ r.shot }}</td>
-              <td>{{ r.scene || '-' }}</td>
-              <td class="muted" style="font-size: 12px">
-                <template v-if="r.characters && Object.keys(r.characters).length">
-                  <span v-for="(v, k) in r.characters" :key="k">
-                    {{ k }}：{{ (v && v.emotion) || '—' }} / {{ (v && v.clothing) || '—' }}；
-                  </span>
-                </template>
-                <span v-else>—</span>
-              </td>
-            </tr>
-            <tr v-if="!shotRows().length"><td colspan="3" class="muted">暂无数据</td></tr>
-          </tbody>
-        </table>
+      <h3>模拟下一镜会继承什么</h3>
+      <div class="row">
+        <div style="flex:1">
+          <label>角色（逗号分隔）</label>
+          <input id="storyInheritChars" placeholder="林越,月白">
+        </div>
+        <div style="display:flex; align-items:flex-end;">
+          <button class="ghost" id="btnStoryInherit">模拟</button>
+        </div>
       </div>
+      <pre class="muted" id="storyInheritOut" style="white-space:pre-wrap;
+           background:var(--bg2,#f5f5f5); padding:10px; border-radius:6px;"></pre>
     </div>
   </section>
 </template>
