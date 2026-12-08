@@ -112,12 +112,14 @@ def test_kling_full_flow(monkeypatch, tmp_path):
 def test_kling_no_public_url_raises(monkeypatch, tmp_path):
     _, video, audio = _setup(monkeypatch, tmp_path)
     monkeypatch.setattr(config, "LIPSYNC_PUBLIC_URL", "", raising=False)
+    monkeypatch.setattr(config, "LIPSYNC_PUBLIC_DIR", "", raising=False)
     try:
         mod.LipSyncEdit({})._align_kling(video, audio, tmp_path)
     except RuntimeError as exc:
-        assert "公网" in str(exc)
+        # 现在由 core/media_upload 统一报「未配置素材托管」
+        assert "素材托管" in str(exc) or "公网" in str(exc)
     else:  # pragma: no cover
-        raise AssertionError("缺公网 URL 时必须报错")
+        raise AssertionError("缺素材托管配置时必须报错")
 
 
 def test_kling_no_face_raises(monkeypatch, tmp_path):
@@ -161,12 +163,17 @@ def test_kling_task_failed_raises(monkeypatch, tmp_path):
         raise AssertionError("任务失败必须报错")
 
 
-def test_kling_available_requires_key_and_public_url(monkeypatch):
+def test_kling_available_requires_key_and_hosting(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "LIPSYNC_PROVIDER", "kling", raising=False)
     monkeypatch.setattr(config, "KLING_API_KEY", "k", raising=False)
+    monkeypatch.setattr(config, "LIPSYNC_UPLOAD_MODE", "", raising=False)
     monkeypatch.setattr(config, "LIPSYNC_PUBLIC_URL", "", raising=False)
+    monkeypatch.setattr(config, "LIPSYNC_PUBLIC_DIR", "", raising=False)
     monkeypatch.setattr(config, "LIPSYNC_ALLOW_PUBLIC_UPLOAD", "1", raising=False)
     assert mod.LipSyncEdit({}).available() is False
+
+    # 配齐「目录 + URL + 开关」→ 应急（public_dir）模式可用
+    monkeypatch.setattr(config, "LIPSYNC_PUBLIC_DIR", str(tmp_path), raising=False)
     monkeypatch.setattr(config, "LIPSYNC_PUBLIC_URL", "https://cdn.example/x", raising=False)
     assert mod.LipSyncEdit({}).available() is True
 
@@ -182,9 +189,9 @@ def test_public_upload_disabled_by_default(monkeypatch, tmp_path):
     try:
         mod.LipSyncEdit({})._publish_media(video)
     except RuntimeError as exc:
-        assert "公网" in str(exc)
+        assert "素材托管" in str(exc) or "公网" in str(exc)
     else:  # pragma: no cover
-        raise AssertionError("默认必须拒绝公网上传")
+        raise AssertionError("默认必须拒绝挂公网")
 
 
 def test_build_cleans_public_files_even_on_failure(monkeypatch, tmp_path):
