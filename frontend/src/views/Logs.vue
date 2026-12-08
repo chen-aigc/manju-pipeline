@@ -1,8 +1,4 @@
 <script setup>
-// 日志页：一集的运行事件流（阶段/实现/镜号/状态/耗时/成本），可按阶段筛。
-// 数据来自 /api/projects/{name}/{chapter}/logs。
-// 坑：events[].cost_si 单位是「万分之一元」，展示要除以 10000。
-
 import { ref, onMounted, computed } from 'vue'
 import { api } from '../api'
 
@@ -15,8 +11,6 @@ const loading = ref(false)
 const err = ref('')
 const stageFilter = ref('')
 
-// 阶段筛选项从事件里现算，不写死 STAGES —— 历史事件里可能有已下线的阶段名，
-// 写死会让那些事件筛不出来。
 const stages = computed(() => [...new Set(events.value.map((e) => e.stage).filter(Boolean))])
 const filtered = computed(() =>
   stageFilter.value ? events.value.filter((e) => e.stage === stageFilter.value) : events.value,
