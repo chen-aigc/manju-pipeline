@@ -67,6 +67,21 @@ npm run build          # 产物 → ../src/manju/web/static/vue/
 
 访问：`http://127.0.0.1:8501/static/vue/index.html#/`
 
+## 四点半、体积优化：全量引入 → 按需引入
+
+| | 全量引入 | 按需引入（unplugin-*） | 变化 |
+|---|---|---|---|
+| JS（未压缩） | 1,137 KB | 565 KB（vue 111 + app 454） | **-50%** |
+| JS（gzip） | 378 KB | 199 KB | **-47%** |
+| CSS（未压缩） | 365 KB | 117 KB | **-68%** |
+| CSS（gzip） | 49 KB | 17 KB | **-66%** |
+
+做法与坑：
+- unplugin-vue-components + unplugin-auto-import + ElementPlusResolver → 组件和样式按需
+- **不要把 element-plus 写进 manualChunks**：一开始这么干，结果整包被打进来，
+  体积没降（946 KB）—— tree-shaking 被 manualChunks 抵消了。只把 vue 运行时拆出去才对。
+- 语言包（zh-cn）不再全局注册，避免把整包带进来；后续用 el-config-provider 局部挂。
+
 ## 五、已知取舍（写清楚，别当没发生）
 
 | 取舍 | 说明 |
