@@ -59,6 +59,10 @@ export const api = {
   restoreTrash: (id) => http.post('/api/trash/' + enc(id) + '/restore', {}),
   deleteTrash: (id) => http.delete('/api/trash/' + enc(id)),
   scenes3d: () => http.get('/api/3d/scenes'),
+  // 电台（音频节目）
+  radioProviders: () => http.get('/api/radio/providers'),
+  radioSchema: () => http.get('/api/radio/schema'),
+  radioRender: (body) => http.post('/api/radio/render', body),
   // 鉴权
   authStatus: () => http.get('/api/auth/status'),
   login: (username, password) => http.post('/api/auth/login', { username, password }),
