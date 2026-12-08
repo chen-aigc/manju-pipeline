@@ -2,6 +2,7 @@
 import { ref, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
+import { ENUM_OPTIONS, providerLabel } from '../labels'
 
 const values = ref({})
 const health = ref(null)
@@ -73,6 +74,8 @@ const otherRows = computed(() => {
         desc: meta[1] || '',
         type: typeof values.value[k],
         value: values.value[k],
+        // 枚举型参数用下拉（值→中文），其余按类型渲染
+        options: ENUM_OPTIONS[k] || null,
       }
     })
 })
@@ -123,8 +126,8 @@ onMounted(load)
       <h3 class="section-title">各环节用什么（最常改的就是这里）</h3>
       <el-form label-width="200px" style="max-width: 860px">
         <el-form-item v-for="r in providerRows" :key="r.key" :label="r.label">
-          <el-select v-model="values[r.key]" style="width: 260px">
-            <el-option v-for="o in r.options" :key="o" :label="o" :value="o" />
+          <el-select v-model="values[r.key]" style="width: 300px">
+            <el-option v-for="o in r.options" :key="o" :label="providerLabel(o) + '（' + o + '）'" :value="o" />
           </el-select>
           <span class="muted" style="margin-left: 12px">{{ r.hint }}</span>
         </el-form-item>
@@ -139,6 +142,9 @@ onMounted(load)
             <span>{{ r.label }}</span>
           </template>
           <el-switch v-if="r.type === 'boolean'" v-model="values[r.key]" />
+          <el-select v-else-if="r.options" v-model="values[r.key]" style="width: 300px">
+            <el-option v-for="o in r.options" :key="o.value" :label="o.label" :value="o.value" />
+          </el-select>
           <el-input-number v-else-if="r.type === 'number'" v-model="values[r.key]" :step="r.key.includes('BUDGET') || r.key.includes('ALERT') ? 1 : 0.1" style="width: 200px" />
           <el-input v-else v-model="values[r.key]" style="width: 100%; max-width: 520px" />
           <div class="muted" style="font-size: 12px; margin-top: 4px">
