@@ -29,7 +29,7 @@ const active = computed({
           <el-menu-item v-for="t in tabs" :key="t.path" :index="t.path">{{ t.label }}</el-menu-item>
         </el-menu>
       </nav>
-      <el-tag effect="dark" type="success" size="small">迁移中 5/18</el-tag>
+      <el-tag effect="dark" type="success" size="small">迁移中 6/18</el-tag>
     </header>
     <main class="app-main">
       <router-view />
