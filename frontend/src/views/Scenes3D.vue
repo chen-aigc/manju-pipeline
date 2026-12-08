@@ -1,8 +1,4 @@
 <script setup>
-// 3D 场景页：场景列表 + 可用状态。
-// 数据来自 /api/3d/scenes；默认关闭（要 Blender 可执行文件）。
-// 为什么留着：2D 水墨风不需要 3D，但真要做 3D 剧目时接口和场景文件都在。
-
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 
