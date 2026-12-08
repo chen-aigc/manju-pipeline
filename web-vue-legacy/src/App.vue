@@ -10,7 +10,7 @@ const router = useRouter()
 const NAV = [
   ['/', '首页'], ['/job', '进度'], ['/chapter', '成片'], ['/memory', '记忆'],
   ['/logs', '日志'], ['/monitor', '实时监控'], ['/usage', '用量'], ['/ext3d', '3D 场景'],
-  ['/radio', '电台'], ['/assets', '素材'], ['/versions', '版本'], ['/snapshots', '快照'],
+  ['/assets', '素材'], ['/versions', '版本'], ['/snapshots', '快照'],
   ['/resources', '资源'], ['/trash', '回收站'], ['/story', '剧情状态'],
   ['/audit', '质量审核'], ['/settings', '设置'],
 ]
