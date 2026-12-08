@@ -5,6 +5,7 @@
 
 import { ref, onMounted, computed } from 'vue'
 import { api } from '../api'
+import { stageLabel } from '../labels'
 
 const projects = ref([])
 const name = ref('')
@@ -76,7 +77,7 @@ onMounted(async () => {
         </el-select>
         <el-input-number v-model="chapter" :min="1" :max="99" @change="load" />
         <el-select v-model="stageFilter" placeholder="全部阶段" clearable style="width: 160px">
-          <el-option v-for="s in stages" :key="s" :label="s" :value="s" />
+          <el-option v-for="s in stages" :key="s" :label="stageLabel(s)" :value="s" />
         </el-select>
         <el-button type="primary" :loading="loading" @click="load">刷新</el-button>
         <span class="muted">共 {{ total }} 条事件</span>
@@ -84,7 +85,9 @@ onMounted(async () => {
 
       <el-table v-if="filtered.length" :data="filtered" size="small" max-height="620">
         <el-table-column prop="ts" label="时间" width="170" />
-        <el-table-column prop="stage" label="阶段" width="100" />
+        <el-table-column label="阶段" width="100">
+          <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
+        </el-table-column>
         <el-table-column prop="provider" label="实现" width="130" />
         <el-table-column prop="shot" label="镜号" width="80" />
         <el-table-column label="状态" width="100">
