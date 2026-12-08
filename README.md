@@ -22,26 +22,6 @@
 
 <sub>上图是 21 镜视频里的「拔剑」镜头的 3 秒片段（GitHub 会把 GIF 自动播放）</sub>
 
-![管理台：素材 → 审计 → 账单 → 系统](docs/images/demo_管理台.gif)
-
-<sub>管理台（Vue3，18 页）：素材网格 → 一致性审计（OK 34 / FAIL 6）→ 成本账本（850 次调用）→ 系统状态</sub>
-
-![成片片段：雪夜](docs/images/demo_成片片段.gif)
-
-<sub>成片片段（5 秒，管线真实产出）</sub>
-
-## 一键启动（Docker）
-
-```bash
-git clone https://github.com/chen-aigc/manju-pipeline.git && cd manju-pipeline
-cp .env.example .env          # 填 ARK_API_KEY / VOLC_TTS_TOKEN（不填也能开界面，跑任务才需要）
-docker compose up -d          # 起服务
-# 打开 http://127.0.0.1:8501
-```
-
-<sub>`projects/` `models/` `output/` `logs/` 四个目录挂到宿主机 —— 容器可删，数据不能丢；
-模型（bge + CLIP + ArcFace ≈ 900MB）不打进镜像，只下一次、多个容器共用。</sub>
-
 | 想先看什么 | 去哪 |
 |---|---|
 | 完整成片（85 秒，带配音） | [成片交付说明](output/成片交付/说明.md) |
@@ -331,10 +311,7 @@ chapter_001/characters/月白_三视图_front.png ...
 判断是不是同一个人，得用**人脸识别模型**（ArcFace / InsightFace）——
 同一个人不同角度通常 0.6+，不同人通常 0.1-0.3，区分度是数量级的。
 
-core/face_memory.py 已按 ArcFace 写好；2026-12-08 补齐 insightface + onnxruntime 后
-buffalo_s 模型已下载、faces_in() 可用（定妆照检出 4 张脸、单镜 1 张、阔景 0 张）。
-**还没做的只剩「阈值标定」**：同一人/不同人的 cos 分布需要在一批真实样本上测，
-现在 face_memory 的判定阈值仍是经验值。
+core/face_memory.py 已按 ArcFace 写好，模型尚未下载 —— 这一层目前不可用。
 
 ---
 
@@ -1394,7 +1371,7 @@ docker build --build-arg PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple \
 manju/
 ```
 ├── src/manju/              产品代码 35,711 行
-│   ├── core/               49 个核心模块
+│   ├── core/               47 个核心模块
 │   │   ├── orchestrator/       编排器包（2,052 行 / 6 个 mixin）
 │   │   ├── store.py            跨进程状态同步
 │   │   ├── lock.py             文件锁（双平台）
@@ -1478,7 +1455,7 @@ manju/
 
 - **单机设计**：自用系统不上分布式。要支持多人并发需迁状态到数据库、任务分发改队列、API 调用异步化（架构已留接口）
 - **未训练 LoRA**：角色一致性靠参考图而非微调，只能做到「大概像」不是「完全一致」
-- **视觉向量层部分可用**：CLIP 实测判不了身份（同一人 0.92 / 不同人 0.79），已换 ArcFace（InsightFace buffalo_s，2026-12-08 依赖补齐、模型已下载、可检出人脸并返回向量）；**判定阈值尚未在真实样本上标定**
+- **视觉向量层未完成**：CLIP 实测判不了身份（同一人 0.92 / 不同人 0.79），已改用 ArcFace 但模型仍在接入
 - **语义检索模型偏小**：用 bge-small-zh（512 维）而非 bge-m3，精度略低但零成本；换更大模型只需改一个配置
 - **仅支持 2D 风格**：3D 场景需要 Blender 建模，性价比低于 AI 出图
 - **前端无框架**：原生 ES Module，不依赖 npm 生态；代价是没有组件生态和类型检查
@@ -1493,7 +1470,7 @@ manju/
 **已补记忆系统**：文本语义检索（本地 bge，Top1 命中 3/3）、
 时序镜头状态（上一镜画面 + 场景锚点，6 个用例全过）。
 
-**进行中**：ArcFace 阈值标定（同一人/不同人的 cos 分布）；40 镜完整一集用新管线验证中。
+**进行中**：视觉特征记忆从 CLIP 换到 ArcFace；40 镜完整一集用新管线验证中。
 
 ---
 
