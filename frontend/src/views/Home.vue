@@ -5,6 +5,7 @@
 
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
+import { stageLabel } from '../labels'
 
 const projects = ref([])
 const jobs = ref([])
@@ -135,7 +136,9 @@ onMounted(load)
         <el-table-column prop="id" label="任务" width="120" />
         <el-table-column prop="project" label="项目" width="160" />
         <el-table-column prop="status" label="状态" width="110" />
-        <el-table-column prop="stage" label="阶段" width="110" />
+        <el-table-column label="阶段" width="110">
+          <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
+        </el-table-column>
         <el-table-column label="进度" width="180">
           <template #default="{ row }">
             <el-progress :percentage="pct(row)" :stroke-width="8" />
