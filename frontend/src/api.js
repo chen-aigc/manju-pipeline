@@ -46,6 +46,10 @@ export const api = {
   authStatus: () => http.get('/api/auth/status'),
   login: (username, password) => http.post('/api/auth/login', { username, password }),
   logout: () => http.post('/api/auth/logout', {}),
+  // 记忆库 / 设置
+  memory: (name) => http.get('/api/memory/' + enc(name)),
+  settings: () => http.get('/api/settings'),
+  saveSettings: (values) => http.post('/api/settings', { values }),
   // 健康
   health: () => http.get('/api/health'),
 }
