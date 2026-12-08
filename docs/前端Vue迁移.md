@@ -117,6 +117,17 @@ npm run build          # 产物 → ../src/manju/web/static/vue/
 
 ---
 
+## 四点半二、文案本地化
+
+后端只给英文 id（`deepseek` / `doubao` / `jimeng` / `rhythm` …），
+页面要显示中文就得按 id 查表，所以单独抽了 `frontend/src/labels.js`：
+
+- `PROVIDER_LABELS`：实现的中文名 + 来源（即梦（火山）、可灵（快手）、海螺 MiniMax…）
+- `ENUM_OPTIONS`：枚举参数翻成带取舍说明的选项（草稿（便宜快）/ 精修；SD1.5（快）/ SDXL（画质好））
+- `providerLabel(id)`：没收录的退回原 id，不会显示空白
+
+设置页的下拉显示「中文名（id）」——既可读，又能对着日志/接口追溯。
+
 ## 附：截图（2026-12-08 实跑真实项目数据）
 
 ```
@@ -125,4 +136,3 @@ npm run build          # 产物 → ../src/manju/web/static/vue/
 审核：逐镜标废按钮 + 已标废计数
 ```
 
-| 文案本地化 | rontend/src/labels.js 把 provider id（deepseek/doubao/...）翻成中文（含「（火山）」这类来源说明），枚举参数翻成带取舍说明的选项；后端只给 id，翻译必须按 id 查 |
