@@ -6,6 +6,10 @@ import Chapter from './views/Chapter.vue'
 import Logs from './views/Logs.vue'
 import Memory from './views/Memory.vue'
 import Settings from './views/Settings.vue'
+import Queue from './views/Queue.vue'
+import Versions from './views/Versions.vue'
+import Spend from './views/Spend.vue'
+import AuditReport from './views/AuditReport.vue'
 import Login from './views/Login.vue'
 
 // 用 hash 路由：挂到 FastAPI 静态目录下 /vue/index.html#/assets 也能直接刷新，
@@ -21,6 +25,10 @@ const router = createRouter({
     { path: '/logs', name: 'logs', component: Logs, meta: { title: '日志' } },
     { path: '/memory', name: 'memory', component: Memory, meta: { title: '记忆库' } },
     { path: '/settings', name: 'settings', component: Settings, meta: { title: '设置' } },
+    { path: '/queue', name: 'queue', component: Queue, meta: { title: '队列' } },
+    { path: '/versions', name: 'versions', component: Versions, meta: { title: '版本' } },
+    { path: '/spend', name: 'spend', component: Spend, meta: { title: '账单' } },
+    { path: '/audit-report', name: 'audit-report', component: AuditReport, meta: { title: '审计' } },
   ],
 })
 
