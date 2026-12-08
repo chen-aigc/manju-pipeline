@@ -78,23 +78,3 @@ export const ENUM_OPTIONS = {
 export function providerLabel(id) {
   return PROVIDER_LABELS[id] || id
 }
-
-
-// 流水线阶段 id → 中文。后端各种返回里都是 script/image/video 这种 id，
-// 页面表格直接显示英文观感很差，统一在这里翻译。
-export const STAGE_CN = {
-  script: '剧本',
-  image: '出图',
-  video: '视频',
-  audio: '配音',
-  tts: '配音',
-  bgm: '配乐',
-  edit: '剪辑',
-  report: '报表',
-  scene3d: '3D 场景',
-  radio: '电台',
-}
-
-export function stageLabel(id) {
-  return STAGE_CN[id] || id || '—'
-}
