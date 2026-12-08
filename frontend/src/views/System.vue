@@ -1,8 +1,4 @@
 <script setup>
-// 系统页：服务健康 + 显卡（显存/利用率/温度/功耗）+ 各环节可用实现。
-// 数据来自 /api/health 和 /api/gpu。
-// 为什么单列一页：换供应商前先看这里，知道这台机器现在能跑哪些实现。
-
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 
@@ -30,10 +26,6 @@ function providersText(list) {
 }
 
 onMounted(load)
-// 维护要点：
-// 1. health.providers 是 {环节: [实现 id...]}，只表示「注册了」，不表示「配了 key 能用」；
-// 2. GPU 不可用时 available=false，页面要正常降级，别让整页报错；
-// 3. 这一页是「换供应商前先看」的地方，所以只读不写。
 </script>
 
 <template>
