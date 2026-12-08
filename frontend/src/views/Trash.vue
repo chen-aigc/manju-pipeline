@@ -1,8 +1,4 @@
 <script setup>
-// 回收站页：删除批次列表 + 恢复/彻底删除。
-// 数据来自 /api/trash；恢复走 /api/trash/{id}/restore。
-// 为什么要有：误删是真实事故，回收站比「确认弹窗」可靠得多。
-
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
@@ -53,10 +49,6 @@ async function purge(id) {
 }
 
 onMounted(load)
-// 维护要点：
-// 1. 「恢复」= 把文件放回原位并重建索引；「彻底删」= 真删，不可逆，两个按钮的文案别混；
-// 2. 回收站里的 items 是批次（一次删除可能包含多个文件），不是单文件；
-// 3. 过期自动清理由后端定时任务做，页面不负责。
 </script>
 
 <template>
