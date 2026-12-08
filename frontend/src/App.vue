@@ -5,12 +5,13 @@ import { computed } from 'vue'
 const route = useRoute()
 const router = useRouter()
 
-// 顶部导航：和原生版一致的三入口（总览 / 素材 / 审核），
-// 其余页面（章节、3D、设置）留待后续渐进迁移。
+// 顶部导航：已迁的 5 个页面；其余（设置/3D/记忆库）留待后续渐进迁移
 const tabs = [
   { path: '/', label: '总览' },
   { path: '/assets', label: '素材' },
   { path: '/audit', label: '审核' },
+  { path: '/chapter', label: '章节' },
+  { path: '/logs', label: '日志' },
 ]
 
 const active = computed({
@@ -28,7 +29,7 @@ const active = computed({
           <el-menu-item v-for="t in tabs" :key="t.path" :index="t.path">{{ t.label }}</el-menu-item>
         </el-menu>
       </nav>
-      <el-tag effect="dark" type="success" size="small">迁移中</el-tag>
+      <el-tag effect="dark" type="success" size="small">迁移中 5/18</el-tag>
     </header>
     <main class="app-main">
       <router-view />
