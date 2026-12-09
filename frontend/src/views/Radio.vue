@@ -127,13 +127,6 @@ async function renderNow() {
 }
 
 onMounted(loadAll)
-// 维护要点：
-// 1. 渲染产物落到 projects/<项目>/chapter_00X/<子目录>/，所以「渲染这一期」必须先选项目；
-//    只校验（dry_run）不需要项目，因为它不落盘。
-// 2. 音色列表来自后端 schema.voice_options，别在前端写死 —— 换 TTS 供应商时列表会变。
-// 3. 前端只做「口播 4 字/秒」的粗估；真实时长以后端 dry_run 返回的 estimated_duration 为准，
-//    两者差得远说明语速/静音段配置有问题。
-// 4. 分段顺序会影响成片节奏，上移下移按钮直接操作数组，别改成「拖拽库」—— 依赖越少越好。
 </script>
 
 <template>
