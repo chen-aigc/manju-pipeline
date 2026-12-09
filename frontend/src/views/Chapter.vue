@@ -5,6 +5,7 @@
 
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
+import { stageLabel } from '../labels'
 
 const projects = ref([])
 const name = ref('')
@@ -102,7 +103,9 @@ onMounted(async () => {
     <div class="card">
       <h3 class="section-title">阶段记录</h3>
       <el-table v-if="detail && detail.records && detail.records.length" :data="detail.records" size="small">
-        <el-table-column prop="stage" label="阶段" width="110" />
+        <el-table-column label="阶段" width="110">
+          <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
+        </el-table-column>
         <el-table-column prop="provider" label="实现" width="140" />
         <el-table-column prop="status" label="状态" width="100" />
         <el-table-column prop="shots" label="镜头" width="90" />
