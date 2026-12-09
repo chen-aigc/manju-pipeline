@@ -24,6 +24,7 @@ const PROVIDER_FIELDS = {
   BGM_PROVIDER: { label: '配乐', kind: 'bgm', hint: '背景音乐怎么来（不生成也可以）' },
   EDIT_PROVIDER: { label: '剪辑', kind: 'edit', hint: '合成成片用哪个剪辑实现' },
   LOG_PROVIDER: { label: '日志落盘', kind: 'log', hint: '运行日志写成什么格式' },
+  SCENE3D_PROVIDER: { label: '3D 场景', kind: 'scene3d', hint: '3D 镜头用哪个实现（没装 Blender 可选 placeholder）' },
 }
 
 // 非供应商字段的中文名与说明（很多人不认识这些键名）
