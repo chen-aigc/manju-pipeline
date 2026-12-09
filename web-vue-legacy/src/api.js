@@ -24,6 +24,7 @@ export const api = {
   projects: () => http.get('/api/projects'),
   jobs: (limit = 10) => http.get('/api/jobs', { params: { limit } }),
   createJob: (payload) => http.post('/api/jobs', payload),
+  job: (id) => http.get('/api/jobs/' + id),
   jobProgress: (id) => http.get('/api/jobs/' + id + '/progress'),
   cancelJob: (id) => http.post('/api/jobs/' + id + '/cancel'),
   queue: () => http.get('/api/jobs/queue'),
