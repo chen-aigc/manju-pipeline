@@ -10,6 +10,7 @@ import Queue from './views/Queue.vue'
 import Versions from './views/Versions.vue'
 import Spend from './views/Spend.vue'
 import AuditReport from './views/AuditReport.vue'
+import Radio from './views/Radio.vue'
 import System from './views/System.vue'
 import Plugins from './views/Plugins.vue'
 import Trash from './views/Trash.vue'
@@ -35,6 +36,7 @@ const router = createRouter({
     { path: '/versions', name: 'versions', component: Versions, meta: { title: '版本' } },
     { path: '/spend', name: 'spend', component: Spend, meta: { title: '账单' } },
     { path: '/audit-report', name: 'audit-report', component: AuditReport, meta: { title: '审计' } },
+    { path: '/radio', name: 'radio', component: Radio, meta: { title: '电台' } },
     { path: '/report', name: 'report', component: Report, meta: { title: '报告' } },
     { path: '/system', name: 'system', component: System, meta: { title: '系统' } },
     { path: '/plugins', name: 'plugins', component: Plugins, meta: { title: '插件' } },
