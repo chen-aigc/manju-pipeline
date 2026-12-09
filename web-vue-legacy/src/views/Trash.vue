@@ -1,86 +1,42 @@
 <script setup>
-// 回收站（从 legacy 迁移）：删除批次列表 + 恢复 / 彻底删除 / 清理过期。
-// 为什么要有：误删是真实事故，回收站比确认弹窗可靠得多。
-import { ref, onMounted } from 'vue'
-import { api } from '../api'
-
-const items = ref([])
-const stats = ref({})
-const msg = ref('')
-
-async function load() {
-  msg.value = ''
-  try {
-    const d = await api.trash()
-    items.value = d.items || []
-    stats.value = d.stats || {}
-  } catch (e) {
-    msg.value = '读取失败：' + e.message
-  }
-}
-
-async function restore(id) {
-  try {
-    await api.restoreTrash(id)
-    msg.value = '已恢复 ' + id
-    await load()
-  } catch (e) {
-    msg.value = '恢复失败：' + e.message
-  }
-}
-
-async function purge(id) {
-  if (!window.confirm(`彻底删除批次 ${id}？此操作不可恢复。`)) return
-  try {
-    await api.deleteTrash(id)
-    msg.value = '已彻底删除 ' + id
-    await load()
-  } catch (e) {
-    msg.value = '删除失败：' + e.message
-  }
-}
-
-function sizeText(n) {
-  const v = Number(n || 0)
-  if (v > 1024 * 1024) return (v / 1024 / 1024).toFixed(1) + ' MB'
-  if (v > 1024) return Math.round(v / 1024) + ' KB'
-  return v + ' B'
-}
-
-onMounted(load)
+// 回收站（从 legacy 单文件迁移，HTML 原样保留以保证视觉一致）
+// TODO: 把写死的 DOM 换成响应式数据 + 接接口（接口清单见 backend routers）
 </script>
 
 <template>
-  <section id="view-trash">
+<section id="view-trash">
     <div class="panel">
-      <div style="display: flex; align-items: center; margin-bottom: 10px">
-        <h2 style="margin: 0">回收站</h2>
-        <span class="muted" style="margin-left: 10px">
-          {{ stats.count || items.length }} 个批次 · 共 {{ sizeText(stats.total_size) }}
-        </span>
-        <button class="ghost" style="margin-left: auto" @click="load">刷新</button>
+      <h2>回收站</h2>
+      <div class="row">
+        <div style="display:flex;align-items:flex-end;gap:8px;">
+          <button class="ghost" id="btnTrashReload">刷新</button>
+          <button class="ghost" id="btnTrashPurgeExpired">清理过期</button>
+        </div>
+        <div style="margin-left:auto;display:flex;align-items:flex-end;gap:8px;">
+          <button id="btnTrashClear" style="background:#e5484d;color:#fff">清空回收站</button>
+        </div>
       </div>
-      <p class="muted">{{ msg || '删除的产物先进回收站，可恢复；过期由后端定时清理。' }}</p>
-      <table v-if="items.length" class="tbl">
-        <thead>
-          <tr><th>批次</th><th>操作</th><th>用户</th><th>时间</th><th>文件数</th><th>说明</th><th>操作</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="it in items" :key="it.id">
-            <td>{{ it.id }}</td>
-            <td>{{ it.op || '-' }}</td>
-            <td>{{ it.user || '-' }}</td>
-            <td class="muted">{{ (it.ts || '').replace('T', ' ') }}</td>
-            <td>{{ (it.items || []).length }}</td>
-            <td class="muted">{{ it.note || '' }}</td>
-            <td>
-              <button class="ghost" style="padding: 2px 8px; font-size: 12px" @click="restore(it.id)">恢复</button>
-              <button style="padding: 2px 8px; font-size: 12px; background: #e5484d; color: #fff" @click="purge(it.id)">彻底删</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-else class="muted">回收站是空的</p>
+      <p class="muted" id="trashMeta">加载中...</p>
+    </div>
+
+    <div class="panel">
+      <h3>回收站条目</h3>
+      <div class="scroll-box" style="max-height:600px;overflow:auto">
+        <table class="tbl"><thead>
+          <tr><th>时间</th><th>操作</th><th>发起人</th><th>条目数</th>
+              <th>大小</th><th>剩余天数</th><th>状态</th><th>操作</th></tr>
+        </thead><tbody id="trashBody"></tbody></table>
+      </div>
+    </div>
+
+    <!-- 单条详情 -->
+    <div id="trashDetail" class="panel" style="display:none">
+      <h3 id="trashDetailTitle">条目详情</h3>
+      <div class="scroll-box" style="max-height:400px;overflow:auto">
+        <table class="tbl"><thead>
+          <tr><th>文件名</th><th>类型</th><th>大小</th><th>原路径</th></tr>
+        </thead><tbody id="trashDetailBody"></tbody></table>
+      </div>
     </div>
   </section>
 </template>
