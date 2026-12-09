@@ -1,8 +1,4 @@
 <script setup>
-// 人工审核页：逐镜标废/取消，标废后重跑只跑这些镜。
-// 数据来自 /api/assets（出图）+ /api/review（已标废列表），两个接口并行取。
-// 为什么分开：标记是独立小文件，不该和素材清单耦合。
-
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
@@ -27,8 +23,6 @@ async function load() {
   err.value = ''
   try {
     // 素材 + 已标废列表并行（和原生版一样：两个接口都要）
-    // 素材清单和废图标记是两个独立接口，并行拉；
-    // 串行会在网络慢时让人以为页面卡住，而这两个请求之间没有依赖关系。
     const [assets, review] = await Promise.all([
       api.assets(name.value, chapter.value),
       api.reviewList(name.value, chapter.value),
