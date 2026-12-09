@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """单集路由（拆分自 projects.py，2026-12-06）。
 
 所有以「项目 + 集数」为操作对象的接口：单集详情、删集、重做失败镜头、
@@ -43,7 +43,7 @@ def chapter_detail(name, chapter):
     if video is not None and video.exists():
         v_size = video.stat().st_size
         try:
-            from ..tts import probe_duration
+            from ...tts import probe_duration
             v_dur = probe_duration(video)
         except Exception:  # noqa: BLE001
             v_dur = 0.0
@@ -99,7 +99,7 @@ def chapter_detail(name, chapter):
         try:
             import re
             import subprocess
-            from ..tts import ffmpeg_path
+            from ...tts import ffmpeg_path
             r = subprocess.run([ffmpeg_path(), "-i", str(video)],
                                capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=30)
