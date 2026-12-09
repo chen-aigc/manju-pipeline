@@ -3,7 +3,7 @@
 // 数据来自 /api/health 和 /api/gpu。
 // 为什么单列一页：换供应商前先看这里，知道这台机器现在能跑哪些实现。
 
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { api } from '../api'
 
 const health = ref(null)
@@ -28,6 +28,40 @@ async function load() {
 function providersText(list) {
   return (list || []).join(' / ')
 }
+
+// 环节 id → 中文名。后端 health.providers 只给 id（script/image/…），
+// 直接显示给人看不懂，所以这里查表翻译；没收录的退回 id 本身。
+const KIND_CN = {
+  script: '写剧本',
+  image: '出图',
+  video: '出视频',
+  tts: '配音',
+  audio: '配音',
+  bgm: '配乐',
+  edit: '剪辑',
+  log: '日志落盘',
+  scene3d: '3D 场景',
+  radio: '电台（已下线）',
+  embedding: '向量检索',
+}
+
+// 环节顺序固定成生产链路的顺序，而不是后端字典的字母序
+const KIND_ORDER = ['script', 'image', 'video', 'tts', 'audio', 'bgm', 'edit', 'log', 'scene3d', 'embedding', 'radio']
+
+const providerRows = computed(() => {
+  const provs = (health.value && health.value.providers) || {}
+  const rows = Object.keys(provs).map((kind) => ({
+    kind,
+    label: KIND_CN[kind] || kind,
+    items: provs[kind] || [],
+  }))
+  // 电台已下线：有数据也排在最后，避免误导成还能用
+  return rows.sort((a, b) => {
+    const ia = KIND_ORDER.indexOf(a.kind)
+    const ib = KIND_ORDER.indexOf(b.kind)
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
+  })
+})
 
 onMounted(load)
 // 维护要点：
@@ -68,10 +102,14 @@ onMounted(load)
     <div v-if="health && health.providers" class="card">
       <h3 class="section-title">各环节可用实现</h3>
       <el-descriptions :column="1" border>
-        <el-descriptions-item v-for="(list, kind) in health.providers" :key="kind" :label="kind">
-          {{ providersText(list) }}
+        <el-descriptions-item v-for="r in providerRows" :key="r.kind" :label="r.label">
+          <el-tag v-for="id in r.items" :key="id" size="small" style="margin-right: 6px">{{ id }}</el-tag>
+          <span v-if="!r.items.length" class="muted">没有可用实现</span>
         </el-descriptions-item>
       </el-descriptions>
+      <p class="muted" style="margin-top: 10px">
+        这里只表示「插件已注册」，不代表 key 配好了 —— 真要跑，去「设置」页挑一个能用的。
+      </p>
     </div>
   </div>
 </template>
