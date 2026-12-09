@@ -1,8 +1,4 @@
 <script setup>
-// 登录页：用户名+密码换 token，存 localStorage 给路由守卫和 axios 拦截器用。
-// 后端 /api/auth/login 收 {username, password}（不是只收 password）。
-// 未开鉴权时不强制跳走：留一个「直接进入」按钮，单机自用不被踢出。
-
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'

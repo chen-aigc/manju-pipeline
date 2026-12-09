@@ -42,6 +42,10 @@ export const api = {
   logs: (name, chapter) => http.get('/api/projects/' + enc(name) + '/' + chapter + '/logs'),
   // 单集重跑
   retryChapter: (name, chapter) => http.post('/api/projects/' + enc(name) + '/' + chapter + '/retry', {}),
+  // 鉴权
+  authStatus: () => http.get('/api/auth/status'),
+  login: (username, password) => http.post('/api/auth/login', { username, password }),
+  logout: () => http.post('/api/auth/logout', {}),
   // 健康
   health: () => http.get('/api/health'),
 }
