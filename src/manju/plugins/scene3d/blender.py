@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """3D 场景渲染插件：blender。"""
 import json
+import math
 import subprocess
 import time
 from pathlib import Path
@@ -247,6 +248,11 @@ class BlenderRenderer(base.Scene3DProvider):
             'print("[manju] 相机:", cam.name)',
             "",
             "# 相机关键帧",
+            # 为什么先清掉动画：场景文件里如果是「作者自己做过运镜」的相机，
+            # 已经带了一套关键帧。直接往里插会把两套混在一起 —— 实测表现为
+            # 前几帧勉强有画面、后面相机飞到别处，整段渲染全是透明空帧。
+            "if cam.animation_data:",
+            "    cam.animation_data_clear()",
         ]
 
         for kf in camera.keyframes:
@@ -254,10 +260,14 @@ class BlenderRenderer(base.Scene3DProvider):
             loc = kf["location"]
             rot = kf["rotation"]
             lens = float(kf.get("lens", 50))
+            # 关键：CameraPath 里存的是「角度」，而 Blender 的 rotation_euler 要弧度。
+            # 直接把 90 塞进去 = 90 弧度（≈5156°），相机看向莫名其妙的方向 ——
+            # 实测表现是整段渲染只有边缘 4% 有画面、越往后越空（2026-12-09 踩到）。
+            rx, ry, rz = (math.radians(float(rot[i])) for i in range(3))
             lines.append(
                 f"cam.location = ({loc[0]:.4f}, {loc[1]:.4f}, {loc[2]:.4f})")
             lines.append(
-                f"cam.rotation_euler = ({rot[0]:.4f}, {rot[1]:.4f}, {rot[2]:.4f})")
+                f"cam.rotation_euler = ({rx:.6f}, {ry:.6f}, {rz:.6f})")
             lines.append(f"cam.data.lens = {lens:.2f}")
             lines.append(
                 f'cam.keyframe_insert("location", frame={f})')
@@ -268,6 +278,15 @@ class BlenderRenderer(base.Scene3DProvider):
             lines.append("")
 
         lines += [
+            # 关键帧默认是 Bezier 缓动，镜头会「先快后慢」；运镜用线性更符合预期，
+            # 也避免首尾帧速度看起来卡顿。
+            "try:",
+            "    for fc in cam.animation_data.action.fcurves:",
+            "        for kp in fc.keyframe_points:",
+            "            kp.interpolation = 'LINEAR'",
+            "except Exception as e:",
+            "    print('[警告] 关键帧插值设置失败:', e)",
+            "",
             "# 渲染",
             'print("[manju] 开始渲染", frame_end - sc.frame_start + 1, "帧")',
             "bpy.ops.render.render(animation=True)",
