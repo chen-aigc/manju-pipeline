@@ -53,6 +53,8 @@ export const api = {
   spend: () => http.get('/api/spend'),
   usage: () => http.get('/api/usage'),
   audit: (name, ch) => http.get('/api/audit/' + enc(name) + '/' + ch),
+  projectAudit: (name, ch) => http.get('/api/projects/' + enc(name) + '/' + ch + '/audit'),
+  runAudit: (name, ch, mode, cutoff) => http.post('/api/projects/' + enc(name) + '/' + ch + '/audit?mode=' + mode + '&cutoff=' + cutoff),
   statecheck: (name, ch) => http.get('/api/statecheck/' + enc(name) + '/' + ch),
   trash: () => http.get('/api/trash'),
   restoreTrash: (id) => http.post('/api/trash/' + enc(id) + '/restore', {}),
