@@ -1,8 +1,4 @@
 <script setup>
-// 记忆库页：角色（外貌/seed/处境）、道具、地点三张表。
-// 数据来自 /api/memory/{name}。
-// 为什么重要：改这里等于改「这个角色在整部片子里长什么样」，跨镜一致性靠它。
-
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 
@@ -41,8 +37,6 @@ function projectName(p) {
 }
 
 // 记忆库是「六大类」结构，这里只挑对选角/选景最有用的四类展示
-// 后端 memory 是「名字 → 属性对象」的字典，el-table 要的是数组；
-// 这里把 key 拍平成一行，角色名既当标识又当第一列展示。
 function rows(obj) {
   return Object.entries(obj || {}).map(([k, v]) => ({ key: k, ...(v || {}) }))
 }
