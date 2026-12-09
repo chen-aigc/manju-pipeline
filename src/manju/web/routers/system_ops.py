@@ -261,9 +261,20 @@ def set_style(payload: dict = Body(...)):
 
 @router.post("/api/settings")
 def set_settings(payload: dict = Body(...)):
-    """写回 .env（保留未知行）。"""
+    """写回 .env（保留未知行）。
+
+    兼容两种请求体：
+        {"SCENE3D_PROVIDER": "placeholder"}           ← 扁平
+        {"values": {"SCENE3D_PROVIDER": "..."} }      ← 前端 Settings.vue 的包法
+    早期只认扁平，但前端一直发 {"values": {...}}，导致「点保存没反应、written 为空」——
+    2026-12-09 实测发现（改 3D 实现切不过去），这里两种都收。
+    """
+    body = payload or {}
+    if isinstance(body.get("values"), dict):
+        body = body["values"]
+
     env_path = Path(config.ROOT) / ".env"
-    values = {k: str(v) for k, v in (payload or {}).items() if k in EDITABLE}
+    values = {k: str(v) for k, v in body.items() if k in EDITABLE}
 
     lines = []
     if env_path.exists():

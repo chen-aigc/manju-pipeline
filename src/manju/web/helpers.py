@@ -246,6 +246,8 @@ MEM_SECTIONS = ("characters", "props", "world", "visual", "production", "plot")
 EDITABLE = (
     "SCRIPT_PROVIDER", "IMAGE_PROVIDER", "VIDEO_PROVIDER", "TTS_PROVIDER",
     "BGM_PROVIDER", "EDIT_PROVIDER", "LOG_PROVIDER",
+    # 3D 场景实现：blender（要装 Blender）或 placeholder（纯色占位，用来跑通流程）
+    "SCENE3D_PROVIDER",
     "OUTPUT_RESOLUTION", "OUTPUT_UPSCALE_SHARPEN", "IMAGE_GEN_SIZE",
     "VIDEO_BUDGET_MAX", "COST_ALERT", "SCRIPT_BUDGET", "IMAGE_BUDGET",
     "TTS_BUDGET", "MEMORY_MAX_CHARS", "STRICT_MODE", "AUTO_FALLBACK",
