@@ -4,7 +4,7 @@
 // 注意：cost.known_yuan 对老数据可能是 0（当时没按单价记账），真实扣费看日志页/账单页。
 import { ref, computed, onMounted } from 'vue'
 import { api } from '../api'
-import { stageLabel } from '../labels'
+import { stageLabel, providerLabel } from '../labels'
 
 const projects = ref([])
 const name = ref('')
@@ -43,7 +43,7 @@ const PROVIDER_CN = {
 const STATUS_CN = { ok: '成功', degraded: '降级', failed: '失败', skipped: '跳过' }
 const ACTION_CN = { generate: '生成', retry: '重试', choose: '选用', delete: '删除', archive: '归档' }
 
-const providerCn = (v) => PROVIDER_CN[v] || v || '—'
+const providerCn = (v) => PROVIDER_CN[v] || providerLabel(v) || '—'
 const statusCn = (v) => STATUS_CN[v] || v || '—'
 const statusType = (v) => (v === 'ok' ? 'success' : v === 'failed' ? 'danger' : v === 'degraded' ? 'warning' : 'info')
 const actionCn = (v) => ACTION_CN[v] || v || '—'
