@@ -1,11 +1,6 @@
 <script setup>
-// 总览页：新建剧集 + 项目卡片 + 最近任务。
-// 数据来自 /api/projects（带封面缩略图）和 /api/jobs?limit=10。
-// 坑：job.progress 是 {done, total} 对象，不是百分比，得前端自己算。
-
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
-import { stageLabel } from '../labels'
 
 const projects = ref([])
 const jobs = ref([])
@@ -77,10 +72,6 @@ function pct(row) {
 }
 
 onMounted(load)
-// 维护要点：
-// 1. createJob 的 stages 是「这次要跑到哪一步」，不是「跳过哪一步」—— 语义别反；
-// 2. 项目接口返回带封面缩略图（cover_thumb），用它做卡片，别用 cover 原图（原图几 MB）；
-// 3. /api/jobs 返回的 progress 是 {done,total}，百分比要前端算（pct 函数）。
 </script>
 
 <template>
@@ -136,9 +127,7 @@ onMounted(load)
         <el-table-column prop="id" label="任务" width="120" />
         <el-table-column prop="project" label="项目" width="160" />
         <el-table-column prop="status" label="状态" width="110" />
-        <el-table-column label="阶段" width="110">
-          <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
-        </el-table-column>
+        <el-table-column prop="stage" label="阶段" width="110" />
         <el-table-column label="进度" width="180">
           <template #default="{ row }">
             <el-progress :percentage="pct(row)" :stroke-width="8" />
