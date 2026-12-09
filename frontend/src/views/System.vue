@@ -5,6 +5,7 @@
 
 import { ref, computed, onMounted } from 'vue'
 import { api } from '../api'
+import { providerLabel } from '../labels'
 
 const health = ref(null)
 const gpu = ref(null)
@@ -25,10 +26,6 @@ async function load() {
   }
 }
 
-function providersText(list) {
-  return (list || []).join(' / ')
-}
-
 // 环节 id → 中文名。后端 health.providers 只给 id（script/image/…），
 // 直接显示给人看不懂，所以这里查表翻译；没收录的退回 id 本身。
 const KIND_CN = {
@@ -41,7 +38,7 @@ const KIND_CN = {
   edit: '剪辑',
   log: '日志落盘',
   scene3d: '3D 场景',
-  radio: '电台（已下线）',
+  radio: '电台',
   embedding: '向量检索',
 }
 
@@ -55,7 +52,7 @@ const providerRows = computed(() => {
     label: KIND_CN[kind] || kind,
     items: provs[kind] || [],
   }))
-  // 电台已下线：有数据也排在最后，避免误导成还能用
+  // 电台排最后：用得少，但不是已下线（页面在 #/radio）
   return rows.sort((a, b) => {
     const ia = KIND_ORDER.indexOf(a.kind)
     const ib = KIND_ORDER.indexOf(b.kind)
@@ -103,7 +100,12 @@ onMounted(load)
       <h3 class="section-title">各环节可用实现</h3>
       <el-descriptions :column="1" border>
         <el-descriptions-item v-for="r in providerRows" :key="r.kind" :label="r.label">
-          <el-tag v-for="id in r.items" :key="id" size="small" style="margin-right: 6px">{{ id }}</el-tag>
+          <span
+            v-for="id in r.items"
+            :key="id"
+            :title="id"
+            class="plug-chip"
+          >{{ providerLabel(id) }}</span>
           <span v-if="!r.items.length" class="muted">没有可用实现</span>
         </el-descriptions-item>
       </el-descriptions>
