@@ -35,6 +35,8 @@ SECTIONS = [
      "决定「什么时候做什么、失败了怎么办」。所有业务逻辑在这里，插件和服务层都调它。"),
     ("src/manju/core/game", "二·附、core/game（推理游戏子模块）",
      "和漫剧管线无关的独立小模块，用于演示「同一套架构能跑别的业务」。"),
+    ("src/manju/core/taskflow", "二·附2、core/taskflow（通用运行时）",
+     "多步任务的公共骨架：Step/Runner + 状态持久化 + 重试降级 + 人工确认 + 成本核算。"),
     ("src/manju/plugins", "三、源码：插件层 plugins/",
      "把外部能力（模型 / 服务）包装成统一接口。换供应商只加/换这里的文件。"),
     ("src/manju/web", "四、源码：服务层 web/",
