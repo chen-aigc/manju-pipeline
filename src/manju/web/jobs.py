@@ -373,6 +373,15 @@ class JobManager:
             except Exception:  # noqa: BLE001
                 pass
 
+            # 任务失败 / 待人工 → 告警（飞书通道与冷却由 core/alerting 决定）
+            try:
+                if job.status in ("failed", "pending"):
+                    from ..core.alerting import job_alert
+                    job_alert(job.id, job.project, job.status,
+                              job.error or ("等待人工处理" if job.status == "pending" else ""))
+            except Exception as exc:  # noqa: BLE001
+                print(f"[jobs] 告警发送失败（不影响任务状态）：{exc!r}")
+
         except Exception as exc:  # noqa: BLE001
             job.status = "failed"
             job.error = str(exc)[:500]

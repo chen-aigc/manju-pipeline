@@ -69,6 +69,14 @@ def health(fresh: int = 0):
     out["jobs"] = len(manager.jobs)
     out["usage_mysql"] = _usage_mysql_status()
 
+    # 看门狗心跳：外部监控脚本靠心跳文件判断服务是否活着；这里顺手暴露给界面/脚本
+    try:
+        from ...core import watchdog as _wd
+
+        out["watchdog"] = _wd.status()
+    except Exception as exc:  # noqa: BLE001
+        out["watchdog_error"] = str(exc)[:120]
+
     # 磁盘占用（走缓存，全盘 rglob 不做第二次）
     disk = {}
     try:
