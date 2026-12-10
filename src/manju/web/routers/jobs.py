@@ -22,7 +22,7 @@
     写接口仍需人工过一遍：提交任务会真的起线程，测试用 mock provider 跑得很快。
 """
 import json
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Request
 
 from ... import config
 from ..helpers import chapter_video as _chapter_video
@@ -33,7 +33,19 @@ from ..state import manager
 router = APIRouter()
 
 @router.post("/api/jobs")
-def create_job(payload: dict = Body(...)):
+def create_job(request: Request, payload: dict = Body(...)):
+    # 任务归属：从鉴权中间件写入的 request.state.user 取，客户端改不了。
+    # 优先用 display（「本机」「小王」这种人看的名字），没填再退回登录名。
+    owner = ""
+    try:
+        u = getattr(getattr(request, "state", None), "user", None) if request is not None else None
+        if isinstance(u, dict):
+            owner = str(u.get("display") or u.get("name") or "")
+        else:
+            from ..deps import current_user
+            owner = current_user(request) if request is not None else ""
+    except Exception:  # noqa: BLE001
+        owner = ""
     raw_project = payload.get("project")
     if raw_project is not None and not isinstance(raw_project, str):
         raise HTTPException(400, "项目名必须是文本")
@@ -155,6 +167,7 @@ def create_job(payload: dict = Body(...)):
         stages=payload.get("stages"),
         priority=payload.get("priority") or "normal",
         providers=providers,
+        owner=owner,
     )
     return job.to_dict()
 
@@ -283,7 +296,36 @@ def delete_job(job_id: str):
         raise HTTPException(409 if "跑" in reason else 404, reason)
     return {"ok": True, "deleted": job_id}
 
+def _owner_guard(job, request):
+    """取消任务的归属校验：本人或 admin 可以取消，其他角色只允许取消自己的。
+
+    单独抽成函数是为了可测试：鉴权开关、角色、owner 三个条件的组合不写在端点里，
+    用假 request 就能覆盖（端点里混着 manager.cancel 不好断言）。
+    鉴权未开启（单机）时不限制 —— 只有一个人用，限制没有意义。
+    """
+    from fastapi import HTTPException as _HTTPException
+
+    from ...core.auth import auth as _auth
+
+    if job is None or request is None or not _auth.enabled():
+        return True
+    user = getattr(getattr(request, "state", None), "user", None) or {}
+    role = user.get("role") if isinstance(user, dict) else ""
+    me = user.get("name") if isinstance(user, dict) else str(user or "")
+    owner = str(getattr(job, "owner", "") or "")
+    if owner and me and me != owner and role != "admin":
+        raise _HTTPException(403, "只能取消自己的任务（这个任务属于 %s）" % owner)
+    return True
+
+
 @router.post("/api/jobs/{job_id}/cancel")
-def cancel_job(job_id):
+def cancel_job(job_id: str, request: Request):
+    """取消任务：本人或 admin 才能取消别人的任务。
+
+    为什么要这层：多人共用一套系统时，误取消别人的任务等于毁掉几十分钟的产出。
+    鉴权关闭（单机模式）时不限制 —— 只有一个人，限制没有意义。
+    """
+    job = manager.get(job_id) if hasattr(manager, "get") else None
+    _owner_guard(job, request)
     ok, msg = manager.cancel(job_id)
     return {"ok": ok, "message": msg}

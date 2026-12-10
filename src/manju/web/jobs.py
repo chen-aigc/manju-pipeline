@@ -36,7 +36,8 @@ DEFAULT_MAX_CONCURRENT = 1
 
 class Job:
     def __init__(self, project, chapters, source_text="", target_shots=40,
-                 stages=None, priority="normal", providers=None):
+                 stages=None, priority="normal", providers=None,
+                 owner=""):
         if isinstance(chapters, int):
             chapters = [chapters]
         self.id = uuid.uuid4().hex[:10]
@@ -48,6 +49,8 @@ class Job:
         self.priority = priority if priority in PRIORITY else "normal"
         # 本次任务指定的引擎（None = 用配置默认值）
         self.providers = dict(providers) if providers else None
+        # 任务归属：谁提交的。多人协作时用于「只看我的任务」/「只能取消自己的」
+        self.owner = str(owner or "")
 
         self.status = "queued"      # queued/running/done/failed/cancelled/pending/stale
         self.stage = ""
@@ -109,6 +112,7 @@ class Job:
             "target_shots": self.target_shots,
             "queue_position": self.queue_position,
             "providers": self.providers,
+            "owner": self.owner,
         }
 
     def cancel(self):
@@ -242,9 +246,9 @@ class JobManager:
 
     # ---------------- 提交 ----------------
     def submit(self, project, chapters, source_text="", target_shots=40,
-               stages=None, priority="normal", providers=None):
+               stages=None, priority="normal", providers=None, owner=""):
         job = Job(project, chapters, source_text, target_shots, stages,
-                  priority=priority, providers=providers)
+                  priority=priority, providers=providers, owner=owner)
         with self._cond:
             self.jobs[job.id] = job
             self._queue.append(job.id)
