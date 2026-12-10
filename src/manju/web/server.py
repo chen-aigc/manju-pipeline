@@ -96,6 +96,7 @@ PATH_PERMISSIONS = [
     ("/api/versions", "version.read"),
     ("/api/snapshots", "snapshot.read"),
     ("/api/audit", "project.read"),
+    ("/api/audit-log", "oplog.read"),
     ("/api/radio", "plugins.read"),
     ("/media", "media.read"),
     ("/thumb", "media.read"),
@@ -359,6 +360,44 @@ async def ratelimit_middleware(request: Request, call_next):
             headers={"Retry-After": str(retry)})
 
     return await call_next(request)
+
+
+@app.middleware("http")
+async def audit_middleware(request: Request, call_next):
+    """写操作审计（放在 auth 之前定义 → 它在鉴权之后执行，能拿到 request.state.user）。
+
+    只记 /api/ 下的写方法（POST/PUT/PATCH/DELETE）：
+    读请求量大且没有审计价值；请求体不记（可能含密码/token/剧本正文）。
+    审计写盘失败不影响业务响应 —— 审计不能成为新的故障点。
+    """
+    method = request.method.upper()
+    path = request.url.path
+    if method not in ("POST", "PUT", "PATCH", "DELETE") or not path.startswith("/api/"):
+        return await call_next(request)
+
+    t0 = time.time()
+    response = await call_next(request)
+    try:
+        from ..core import audit as _audit
+
+        user = getattr(request.state, "user", None)
+        if isinstance(user, dict):
+            name = str(user.get("name") or "")
+            display = str(user.get("display") or "")
+            who = display or name
+        else:
+            who = str(user or "")
+        _audit.record(
+            user=who or "匿名",
+            method=method,
+            path=path,
+            status=getattr(response, "status_code", 0),
+            ms=int((time.time() - t0) * 1000),
+            ip=(request.client.host if request.client else ""),
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return response
 
 
 @app.middleware("http")

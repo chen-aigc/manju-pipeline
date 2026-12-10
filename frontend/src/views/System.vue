@@ -11,6 +11,9 @@ const health = ref(null)
 const gpu = ref(null)
 const err = ref('')
 const loading = ref(false)
+// 操作审计：中间件统一记录所有写操作（谁/什么接口/成功没）
+const oplog = ref([])
+const opSummary = ref(null)
 
 async function load() {
   loading.value = true
@@ -24,6 +27,20 @@ async function load() {
   } finally {
     loading.value = false
   }
+  try {
+    const a = await api.auditLog({ limit: 30 })
+    oplog.value = a.items || []
+    opSummary.value = a.summary || null
+  } catch (e) {
+    // 审计读不到不影响系统页其它信息，静默降级
+    oplog.value = []
+  }
+}
+
+// 时间戳（秒）→ 本地 HH:mm:ss，看「谁刚改了什么」够用
+function fmtTime(ts) {
+  const d = new Date(Number(ts || 0) * 1000)
+  return d.toLocaleTimeString('zh-CN', { hour12: false })
 }
 
 // 环节 id → 中文名。后端 health.providers 只给 id（script/image/…），
@@ -94,6 +111,36 @@ onMounted(load)
         </div>
       </template>
       <el-empty v-else description="没有可用显卡（或未装 nvidia-smi）" :image-size="64" />
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">
+        最近操作
+        <span class="muted" style="font-size: 12px; font-weight: 400">
+          （写操作审计：谁在什么时候改了什么；今天共 {{ (opSummary && opSummary.total) || 0 }} 次）
+        </span>
+      </h3>
+      <el-table v-if="oplog.length" :data="oplog" size="small" max-height="320">
+        <el-table-column label="时间" width="100">
+          <template #default="{ row }">{{ fmtTime(row.ts) }}</template>
+        </el-table-column>
+        <el-table-column prop="user" label="操作人" width="120" />
+        <el-table-column label="操作" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.method === 'DELETE' ? 'danger' : 'info'">{{ row.method }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="path" label="接口" show-overflow-tooltip />
+        <el-table-column label="结果" width="80">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.status < 400 ? 'success' : 'danger'">{{ row.status }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="耗时" width="80">
+          <template #default="{ row }">{{ row.ms }} ms</template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-else description="还没有写操作记录（多人用时这里能看到谁改了什么）" :image-size="64" />
     </div>
 
     <div v-if="health && health.providers" class="card">

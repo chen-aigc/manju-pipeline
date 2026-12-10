@@ -314,6 +314,21 @@ def set_settings(payload: dict = Body(...)):
     return {"ok": True, "written": values,
             "note": "部分配置需重启服务生效"}
 
+@router.get("/api/audit-log")
+def audit_log(limit: int = 100, q: str = ""):
+    """操作审计：谁在什么时候用了哪个接口、成功没有。
+
+    数据来自中间件统一写盘（core/audit.py），不在各接口里手写埋点 ——
+    所以新增接口自动就有审计，不会漏。q 可以按路径子串过滤。
+    """
+    from ...core import audit as _audit
+
+    return {
+        "items": _audit.recent(limit=limit, path_filter=q),
+        "summary": _audit.summary(1),
+    }
+
+
 @router.post("/api/backup")
 def create_backup():
     """手动做一次备份（账本 + 关键 JSON）。"""
