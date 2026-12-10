@@ -14,6 +14,8 @@ const loading = ref(false)
 // 操作审计：中间件统一记录所有写操作（谁/什么接口/成功没）
 const oplog = ref([])
 const opSummary = ref(null)
+// 审计筛选：按人 / 方法 / 时间窗 / 接口 / 只看失败（都在服务端过滤，最多 100 条）
+const opFilter = ref({ user: '', method: '', minutes: 1440, q: '', failed: false })
 
 async function load() {
   loading.value = true
@@ -27,8 +29,20 @@ async function load() {
   } finally {
     loading.value = false
   }
+  await loadOplog()
+}
+
+async function loadOplog() {
+  const f = opFilter.value
   try {
-    const a = await api.auditLog({ limit: 30 })
+    const a = await api.auditLog({
+      limit: 100,
+      user: f.user || undefined,
+      method: f.method || undefined,
+      minutes: f.minutes || undefined,
+      q: f.q || undefined,
+      failed: f.failed ? 1 : undefined,
+    })
     oplog.value = a.items || []
     opSummary.value = a.summary || null
   } catch (e) {
@@ -120,6 +134,24 @@ onMounted(load)
           （写操作审计：谁在什么时候改了什么；今天共 {{ (opSummary && opSummary.total) || 0 }} 次）
         </span>
       </h3>
+      <div class="toolbar" style="margin-bottom: 10px">
+        <el-input v-model="opFilter.user" placeholder="操作人" clearable style="width: 130px" @change="loadOplog" />
+        <el-select v-model="opFilter.method" placeholder="方法" clearable style="width: 110px" @change="loadOplog">
+          <el-option label="POST" value="POST" />
+          <el-option label="PUT" value="PUT" />
+          <el-option label="PATCH" value="PATCH" />
+          <el-option label="DELETE" value="DELETE" />
+        </el-select>
+        <el-select v-model="opFilter.minutes" style="width: 130px" @change="loadOplog">
+          <el-option label="最近 1 小时" :value="60" />
+          <el-option label="最近 24 小时" :value="1440" />
+          <el-option label="最近 7 天" :value="10080" />
+          <el-option label="不限时间" :value="0" />
+        </el-select>
+        <el-input v-model="opFilter.q" placeholder="接口路径，如 settings" clearable style="width: 180px" @change="loadOplog" />
+        <el-checkbox v-model="opFilter.failed" label="只看失败" @change="loadOplog" />
+        <el-button size="small" @click="loadOplog">查询</el-button>
+      </div>
       <el-table v-if="oplog.length" :data="oplog" size="small" max-height="320">
         <el-table-column label="时间" width="100">
           <template #default="{ row }">{{ fmtTime(row.ts) }}</template>
@@ -140,7 +172,7 @@ onMounted(load)
           <template #default="{ row }">{{ row.ms }} ms</template>
         </el-table-column>
       </el-table>
-      <el-empty v-else description="还没有写操作记录（多人用时这里能看到谁改了什么）" :image-size="64" />
+      <el-empty v-else description="没有符合条件的记录（换个筛选条件试试）" :image-size="64" />
     </div>
 
     <div v-if="health && health.providers" class="card">
