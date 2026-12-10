@@ -1,8 +1,4 @@
 <script setup>
-// 巡检页：state.json 记录 vs 磁盘实际文件，找出「记了没做 / 做了没记」。
-// 数据来自 /api/statecheck/{name}/{chapter}。
-// 坑：issues 字段是 level/code/msg/detail，级别是大写 INFO/WARN/ERROR。
-
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 
@@ -37,22 +33,13 @@ function projectName(p) {
   return typeof p === 'string' ? p : (p.name || '')
 }
 
-// issues 的级别是后端大写（INFO/WARN/ERROR），这里统一转小写再判断颜色；
-// summary.by_status 是 {ok: n, degraded: n}，直接 JSON 出来没法读，要格式化。
 const summary = () => (data.value && data.value.summary) || {}
 const issues = () => (data.value && data.value.issues) || []
 
 function issueType(lv) {
-  const v = String(lv || '').toLowerCase()
-  if (v === 'error') return 'danger'
-  if (v === 'warn') return 'warning'
+  if (lv === 'error') return 'danger'
+  if (lv === 'warn') return 'warning'
   return 'info'
-}
-
-// 后端 by_status 是 {ok: 97, degraded: 19}，直接 JSON.stringify 会很难读
-function statusText() {
-  const m = summary().by_status || {}
-  return Object.entries(m).map(([k, v]) => k + ' ' + v).join(' / ') || '-'
 }
 
 onMounted(async () => {
@@ -87,7 +74,7 @@ onMounted(async () => {
       <h3 class="section-title">汇总</h3>
       <div class="detail-grid">
         <div class="detail-item"><span class="muted">条目</span><b>{{ summary().items || 0 }}</b></div>
-        <div class="detail-item"><span class="muted">状态分布</span><b>{{ statusText() }}</b></div>
+        <div class="detail-item"><span class="muted">状态</span><b>{{ JSON.stringify(summary().by_status || {}) }}</b></div>
         <div class="detail-item"><span class="muted">磁盘最新</span><b>{{ summary().disk_newest || '-' }}</b></div>
         <div class="detail-item"><span class="muted">状态更新时间</span><b>{{ summary().state_updated_at || '-' }}</b></div>
         <div class="detail-item"><span class="muted">错/警/讯</span><b>{{ summary().errors || 0 }} / {{ summary().warns || 0 }} / {{ summary().infos || 0 }}</b></div>
@@ -102,9 +89,9 @@ onMounted(async () => {
             <el-tag :type="issueType(row.level)" size="small">{{ row.level }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="code" label="代码" width="180" />
-        <el-table-column prop="msg" label="说明" show-overflow-tooltip />
-        <el-table-column prop="detail" label="细节" width="200" show-overflow-tooltip />
+        <el-table-column prop="kind" label="类型" width="140" />
+        <el-table-column prop="item" label="条目" width="160" />
+        <el-table-column prop="detail" label="说明" show-overflow-tooltip />
       </el-table>
       <el-empty v-else description="没有发现问题" :image-size="64" />
     </div>
