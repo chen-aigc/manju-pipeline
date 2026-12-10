@@ -9,7 +9,7 @@
 ```
 src/manju/web/static/app/js/   27 个 ES module / 7,103 行 / 零构建 / 零 npm 依赖
 src/manju/web/static/legacy/   222 KB 单文件（旧版兜底）
-后端                            FastAPI，139 个 REST 接口（前后端已解耦）
+后端                            FastAPI，140 个 REST 接口（前后端已解耦）
 ```
 
 **结论：接口不动，只换渲染层** —— 这是最容易迁移的形态，风险主要在「别把零构建的部署优势丢掉」。
@@ -135,6 +135,16 @@ npm run build          # 产物 → ../src/manju/web/static/vue/
 | 系统页插件标签空白 | `el-tag` 在 descriptions 插槽里渲染异常 | 换自定义 `span.plug-chip` |
 | 阶段记录 75 行「视频 null degraded」看不懂 | 直接把后端 records 原样摊开 | 先按「阶段/实现/状态」聚合，明细折叠；实现名/状态全部中文化 |
 | 3D 渲染整段几乎全透明 | 相机角度没转弧度 + 场景自带运镜没清 | `math.radians()` + `animation_data_clear()`；详见 `docs/3D场景渲染.md` |
+
+## 八点五、迁移之后新增的运营能力（2026-12-10）
+
+前端除了页面，还接了三个「给团队用」的能力：
+
+| 能力 | 前端位置 | 后端 |
+|---|---|---|
+| 操作审计（谁改了什么） | 系统页「最近操作」卡片 + 五种筛选（人/方法/时间窗/接口/只看失败） | 中间件写 `logs/audit.jsonl`，`GET /api/audit-log` |
+| 任务归属（谁的任务） | 队列页两个表新增「发起人」列 | `Job.owner`，取消时 `_owner_guard()` 校验 |
+| 服务看门狗 | `/api/health` 带 `watchdog` 字段（alive/age/jobs_running） | 心跳线程 + 外部脚本 + 飞书告警 |
 
 ## 九、已知取舍（写清楚，别当没发生）
 
