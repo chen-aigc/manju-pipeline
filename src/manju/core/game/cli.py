@@ -63,17 +63,32 @@ def build_config(n_players):
                       n_seer=n_seer, n_witch=n_witch)
 
 
-def make_players(config, model_tag=""):
+def make_players(config, model_tag="", cache=None, traj=None):
     names = [f"玩家{i}" for i in range(1, config.total + 1)]
-    return [AIPlayer(i, name, model_tag=model_tag)
+    return [AIPlayer(i, name, model_tag=model_tag, cache=cache, traj=traj)
             for i, name in enumerate(names, 1)]
 
 
-def run_one(config, seed, verbose):
-    players = make_players(config)
+def run_one(config, seed, verbose, cache_dir="", traj_dir=""):
+    """跑一局。
+
+    cache_dir 给定时，每局的决策结果按种子落盘（logs/cache/game_<seed>.jsonl）；
+    用同一个种子 + 同一份缓存再跑一次 = 全缓存命中、零模型调用、完全复现。
+    这是「agent runtime 幂等重放」的最小可运行版本。
+    """
+    from .runtime import ActionCache, Trajectory
+
+    cache = ActionCache(Path(cache_dir) / f"game_{seed}.jsonl") if cache_dir else None
+    traj = Trajectory(Path(traj_dir) / f"game_{seed}.jsonl") if traj_dir else None
+    players = make_players(config, cache=cache, traj=traj)
     runner = GameRunner(players, config, seeder=seed, verbose=verbose)
     t0 = time.time()
     game = runner.run()
+    hits = sum(p.cache_hits for p in players) if cache is not None else 0
+    if cache is not None:
+        cache.close()
+    if traj is not None:
+        traj.close()
     return {
         "seed": seed,
         "winner": game.winner.value if game.winner else "?",
@@ -81,6 +96,7 @@ def run_one(config, seed, verbose):
         "players": len(game.players),
         "calls": sum(p.call_count for p in players),
         "tokens": sum(p.total_tokens for p in players),
+        "cache_hits": hits,
         "elapsed": round(time.time() - t0, 1),
         "roles": {p.name: p.role.value for p in game.players.values()},
         "history": getattr(runner, "log", []),
@@ -101,6 +117,10 @@ def main(argv=None):
                     help="只输出结果，不打印对局过程")
     ap.add_argument("--out", default="",
                     help="把完整记录写成 JSON 到这个路径")
+    ap.add_argument("--cache-dir", default="",
+                    help="动作缓存目录：同种子重跑会全命中缓存（零模型调用、可复现）")
+    ap.add_argument("--traj-dir", default="",
+                    help="轨迹日志目录：每次决策写一行 JSONL（agent trace 风格）")
     args = ap.parse_args(argv)
 
     config = build_config(args.players)
@@ -117,7 +137,8 @@ def main(argv=None):
         if args.games > 1:
             print("\n########## 第 %d 局 ##########" % (i + 1))
         r = run_one(config, seed if seed is not None else (i + 100),
-                    verbose=not args.quiet)
+                    verbose=not args.quiet,
+                    cache_dir=args.cache_dir, traj_dir=args.traj_dir)
         results.append(r)
         print(f'\n结果：{r["winner"]}（{r["days"]} 天，{r["calls"]} 次调用，{r["tokens"]} tokens，{r["elapsed"]:.1f} 秒）')
 

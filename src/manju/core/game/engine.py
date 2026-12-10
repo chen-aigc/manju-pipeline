@@ -83,7 +83,7 @@ class AIPlayer:
         出局者的身份从来没有进过这个对象。
     """
 
-    def __init__(self, pid, name, provider=None, model_tag=""):
+    def __init__(self, pid, name, provider=None, model_tag="", cache=None, traj=None):
         self.pid = int(pid)
         self.name = name
         # provider 保留兼容旧调用；现在默认走 llm.chat()
@@ -94,6 +94,10 @@ class AIPlayer:
         self.total_cost = 0.0
         self.total_tokens = 0
         self.call_count = 0
+        # 动作缓存 + 轨迹日志（可选）：传了就能做「幂等重放」，不传行为不变
+        self.cache = cache
+        self.traj = traj
+        self.cache_hits = 0
         self.last_error = ""
         # 角色绑定后才创建（角色由 WerewolfGame 分配）
         self.memory = None
@@ -105,38 +109,72 @@ class AIPlayer:
         return self.memory
 
     def _ask(self, prompt):
-        """调一次模型，返回原始文本。"""
-        self.call_count += 1
-        try:
-            from ... import llm, config
-            out = llm.chat(
-                [{"role": "user", "content": prompt}],
-                temperature=getattr(config, "GAME_TEMPERATURE", 0.9),
-                max_tokens=getattr(config, "GAME_MAX_TOKENS", 500),
-                json_mode=True)
-        except Exception as exc:  # noqa: BLE001
-            self.last_error = str(exc)[:200]
-            print(f"[游戏] {self.name} 调用失败：{self.last_error}")
-            return ""
+        """调一次模型，返回原始文本。
 
-        # llm.chat 的返回形状有两种：
-        #   json_mode=True  → (dict, usage)
-        #   json_mode=False → (str, usage)
-        # 不判断就直接用，会把整个元组当字符串处理。
-        if isinstance(out, tuple):
-            data, usage = out[0], (out[1] if len(out) > 1 else {})
-        else:
-            data, usage = out, {}
+        两个可靠性机制（都只在传了 cache / traj 时生效，不改变默认行为）：
+            ① 缓存命中直接返回 —— 这是「重启后重放」的核心：重放一局不花一分钱
+            ② 空返回自动重试一次 —— 模型偶发吐空串，不重试会直接变成「空刀/弃票」
+        """
+        # ① 缓存
+        if self.cache is not None:
+            cached = self.cache.get(prompt)
+            if cached is not None:
+                self.cache_hits += 1
+                if self.traj is not None:
+                    self.traj.log(player=self.name, pid=self.pid,
+                                  cache_hit=True, ok=bool(cached))
+                return cached
 
-        # 顺手记 token 数（成本核算更准，但这里只记录不换算）
-        try:
-            self.total_tokens += int((usage or {}).get("total_tokens") or 0)
-        except Exception:  # noqa: BLE001
-            pass
+        raw = ""
+        attempts = 0
+        last_error = ""
+        for attempt in range(2):
+            attempts = attempt + 1
+            self.call_count += 1
+            tokens = 0
+            try:
+                from ... import llm, config
+                out = llm.chat(
+                    [{"role": "user", "content": prompt}],
+                    temperature=getattr(config, "GAME_TEMPERATURE", 0.9),
+                    max_tokens=getattr(config, "GAME_MAX_TOKENS", 500),
+                    json_mode=True)
+            except Exception as exc:  # noqa: BLE001
+                last_error = str(exc)[:200]
+                self.last_error = last_error
+                print(f"[游戏] {self.name} 调用失败：{last_error}")
+                continue
 
-        if isinstance(data, (dict, list)):
-            return json.dumps(data, ensure_ascii=False)
-        return str(data or "")
+            # llm.chat 的返回形状有两种：
+            #   json_mode=True  → (dict, usage)
+            #   json_mode=False → (str, usage)
+            # 不判断就直接用，会把整个元组当字符串处理。
+            if isinstance(out, tuple):
+                data, usage = out[0], (out[1] if len(out) > 1 else {})
+            else:
+                data, usage = out, {}
+
+            try:
+                tokens = int((usage or {}).get("total_tokens") or 0)
+                self.total_tokens += tokens
+            except Exception:  # noqa: BLE001
+                tokens = 0
+
+            if isinstance(data, (dict, list)):
+                raw = json.dumps(data, ensure_ascii=False)
+            else:
+                raw = str(data or "")
+            if raw.strip():
+                break
+
+        # ② 落缓存（空结果也存：避免重放时反复重试同一个必然失败的 prompt）
+        if self.cache is not None and attempts:
+            self.cache.put(prompt, raw, self.total_tokens)
+        if self.traj is not None:
+            self.traj.log(player=self.name, pid=self.pid, cache_hit=False,
+                          retry=attempts > 1, ok=bool(raw.strip()),
+                          tokens=0, error=last_error)
+        return raw
 
     # ---------------- 决策 ----------------
     def decide_wolf_kill(self, game, alive_names):
