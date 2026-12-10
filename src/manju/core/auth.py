@@ -63,6 +63,7 @@ PERMISSIONS = {
     "media.read":      ("admin", "operator", "viewer"),
     "story.read":      ("admin", "operator", "viewer"),
     "audit.read":      ("admin", "operator", "viewer"),
+    "oplog.read":      ("admin", "operator", "viewer"),
     "spend.read":      ("admin", "operator", "viewer"),
     "gpu.read":        ("admin", "operator", "viewer"),
     "version.read":    ("admin", "operator", "viewer"),
