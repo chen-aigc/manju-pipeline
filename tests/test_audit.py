@@ -103,3 +103,38 @@ def test_audit_endpoint_returns_items(tmp_path, monkeypatch):
     data = r.json()
     assert data["items"] and data["items"][0]["path"] == "/api/jobs"
     assert "summary" in data
+
+def test_recent_filters_combined(tmp_path, monkeypatch):
+    """组合筛选：人 + 方法 + 时间窗 + 只看失败（界面上的四个条件）。"""
+    from manju.core import audit
+
+    monkeypatch.setenv("MANJU_AUDIT_LOG", str(tmp_path / "a.jsonl"))
+    audit.record("小王", "POST", "/api/settings", 200)
+    audit.record("小王", "POST", "/api/jobs", 403)
+    audit.record("小李", "DELETE", "/api/jobs/1", 200)
+
+    assert [r["user"] for r in audit.recent(100, user="小王")] == ["小王", "小王"]
+    assert [r["method"] for r in audit.recent(100, method="delete")] == ["DELETE"]
+    failed = audit.recent(100, only_failed=True)
+    assert len(failed) == 1 and failed[0]["status"] == 403
+    assert len(audit.recent(100, minutes=5)) == 3
+    assert audit.recent(100, user="不存在") == []
+
+
+def test_audit_api_accepts_filters(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from manju.core import audit
+    from manju.web.server import app
+
+    monkeypatch.setenv("MANJU_AUDIT_LOG", str(tmp_path / "a.jsonl"))
+    audit.record("小王", "POST", "/api/settings", 200)
+    audit.record("小李", "DELETE", "/api/jobs/1", 500)
+
+    c = TestClient(app)
+    r = c.get("/api/audit-log", params={"user": "小王"})
+    assert r.status_code == 200
+    assert all(x["user"] == "小王" for x in r.json()["items"])
+
+    r2 = c.get("/api/audit-log", params={"failed": 1})
+    assert [x["status"] for x in r2.json()["items"]] == [500]
