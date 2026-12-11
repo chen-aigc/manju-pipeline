@@ -31,7 +31,7 @@
 
 ```powershell
 python tools\一键回归.py            # 服务在跑时 10 项
-python -m pytest tests/ -q          # 742 用例
+python -m pytest tests/ -q          # 666 用例
 python tools\ops\推送前检查.py       # 文档数字 + 生成物 + 测试 + ruff + 卫生
 ```
 
