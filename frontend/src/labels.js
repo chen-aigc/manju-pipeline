@@ -30,6 +30,8 @@ export const PROVIDER_LABELS = {
   kling: '可灵（快手）',
   vidu: '生数 Vidu',
   null: '不出视频（用静态图代替）',
+  consistency: '一致性检查',
+  none: '不配乐',
   // 配音 / 配乐
   ark: '火山方舟 TTS',
   edge: '微软 Edge TTS（免费）',
@@ -97,4 +99,22 @@ export const STAGE_CN = {
 
 export function stageLabel(id) {
   return STAGE_CN[id] || id || '—'
+}
+
+// 任务/事件状态 → 中文。日志、巡检、队列等页面的状态列都走这里。
+export const STATUS_CN = {
+  ok: '成功',
+  degraded: '降级',
+  failed: '失败',
+  skipped: '跳过',
+  done: '已完成',
+  running: '进行中',
+  queued: '排队中',
+  cancelled: '已取消',
+  stale: '已中断',
+  pending: '等待人工',
+}
+
+export function statusLabel(id) {
+  return STATUS_CN[id] || id || '—'
 }
