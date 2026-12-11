@@ -63,8 +63,7 @@ def record(user, method, path, status, ms=0, ip=""):
         return None
 
 
-def recent(limit=100, path_filter="", user="", method="", minutes=0,
-           only_failed=False):
+def recent(limit=100, path_filter=""):
     """读最近的审计记录（倒序）。坏行跳过，不因一行损坏读不出来。"""
     p = _log_path()
     if not p.exists():
@@ -73,9 +72,6 @@ def recent(limit=100, path_filter="", user="", method="", minutes=0,
         lines = p.read_text(encoding="utf-8").splitlines()
     except OSError:
         return []
-    cutoff = time.time() - int(minutes or 0) * 60 if minutes else 0
-    method = str(method or "").upper()
-    user = str(user or "")
     out = []
     for line in reversed(lines[-MAX_READ:]):
         line = line.strip()
@@ -86,14 +82,6 @@ def recent(limit=100, path_filter="", user="", method="", minutes=0,
         except Exception:  # noqa: BLE001
             continue
         if path_filter and path_filter not in str(row.get("path", "")):
-            continue
-        if user and user not in str(row.get("user", "")):
-            continue
-        if method and str(row.get("method", "")).upper() != method:
-            continue
-        if cutoff and float(row.get("ts") or 0) < cutoff:
-            continue
-        if only_failed and int(row.get("status") or 0) < 400:
             continue
         out.append(row)
         if len(out) >= int(limit or 100):
