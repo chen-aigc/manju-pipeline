@@ -47,9 +47,3 @@ ruff>=0.6
 sentence-transformers>=3.0
 insightface>=0.7
 onnxruntime>=1.16
-
-# ---- 素材托管（对口型等「只收公网 URL」的云端服务）----
-# 用途：把成片/音频传到 OSS 私有桶，生成 15 分钟签名 URL 给云端服务拉取，
-#       任务结束删对象。比开公网目录安全（对象默认私有、URL 过期失效、无可枚举目录）。
-# 体积：约 3 MB；不装时 local 与 public_dir 形态不受影响。
-oss2>=2.18
