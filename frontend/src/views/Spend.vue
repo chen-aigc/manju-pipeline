@@ -1,8 +1,4 @@
 <script setup>
-// 账单页：usage.db 的真实扣费（今日/近 N 天/调用数/单次均价 + 逐条明细）。
-// 数据来自 /api/spend 和 /api/usage。
-// 与 spend.json 的区别：这里只统计查得到真实金额的调用，不拿上限估算。
-
 import { ref, onMounted, computed } from 'vue'
 import { api } from '../api'
 
@@ -30,8 +26,6 @@ const today = computed(() => (spend.value && spend.value.daily && spend.value.da
 const total = computed(() => days.value.reduce((acc, d) => acc + Number(d.amount || 0), 0))
 const calls = computed(() => days.value.reduce((acc, d) => acc + Number(d.calls || 0), 0))
 
-// 账本里金额存的是「微元」（1 元 = 1e6），整数累加避免浮点误差；
-// 展示时才除以 1e6，并固定 4 位小数（视频一秒 ¥0.0002 这种量级才看得见）。
 function micro(m) {
   return (Number(m || 0) / 1000000).toFixed(4)
 }
