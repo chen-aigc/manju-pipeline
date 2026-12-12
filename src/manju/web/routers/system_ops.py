@@ -314,29 +314,6 @@ def set_settings(payload: dict = Body(...)):
     return {"ok": True, "written": values,
             "note": "部分配置需重启服务生效"}
 
-@router.get("/api/audit-log")
-def audit_log(limit: int = 100, q: str = "", user: str = "", method: str = "",
-              minutes: int = 0, failed: int = 0):
-    """操作审计查询。
-
-    参数（都可组合）：
-        limit    返回条数（默认 100）
-        q        接口路径子串，如 /api/settings
-        user     操作人子串，如 小王
-        method   方法精确匹配：POST / PUT / PATCH / DELETE
-        minutes  最近多少分钟（0 = 不限）
-        failed   1 = 只看失败（status >= 400）
-    """
-    from ...core import audit as _audit
-
-    return {
-        "items": _audit.recent(limit=limit, path_filter=q, user=user,
-                               method=method, minutes=minutes,
-                               only_failed=bool(failed)),
-        "summary": _audit.summary(1),
-    }
-
-
 @router.post("/api/backup")
 def create_backup():
     """手动做一次备份（账本 + 关键 JSON）。"""
