@@ -12,7 +12,8 @@
     # 持续守护（本机常驻，30 秒检查一次）
     python tools\\ops\\监控看门狗.py --loop
 
-退出码：0 = 正常；1 = 发现异常（计划任务里可以根据退出码再报警）
+退出码：默认 0（检查完成即成功，异常通过日志/飞书表达）；
+        加 --strict 则 1 = 发现异常（给上层脚本判断用）
 """
 import argparse
 import json
@@ -81,6 +82,8 @@ def main(argv=None):
     ap.add_argument("--loop", action="store_true", help="常驻循环检查")
     ap.add_argument("--interval", type=int, default=30, help="循环间隔秒")
     ap.add_argument("--stale-after", type=int, default=180, help="心跳超时阈值秒")
+    ap.add_argument("--strict", action="store_true",
+                    help="发现异常时返回退出码 1（默认返回 0，异常靠日志/飞书表达）")
     ap.add_argument("--max-fail-age", type=int, default=1800, help="失败任务回溯秒数")
     args = ap.parse_args(argv)
 
@@ -90,7 +93,11 @@ def main(argv=None):
         for m in msgs:
             print("[%s] %s" % (stamp, m), flush=True)
         if not args.loop:
-            return 0 if ok else 1
+            # 默认 0：计划任务里「返回 1」会被当成任务失败，容易误判；
+            # 真正的告警已经通过日志 + 飞书发出去了。需要脚本层面信号用 --strict。
+            if args.strict:
+                return 0 if ok else 1
+            return 0
         time.sleep(max(5, args.interval))
 
 
