@@ -60,6 +60,22 @@ def check_once(stale_after=180, max_fail_age=1800):
 
     r = watchdog.check_and_alert(stale_after=stale_after)
     st = r.get("status") or {}
+
+    # 跳变检测：掉线 / 恢复各记一次，恢复时报「离线了多久」
+    tr = watchdog.track_transition(bool(st.get("alive")))
+    if tr.get("transition") == "recovered":
+        msgs.append("✅ 服务已恢复：离线约 %d 秒" % int(tr.get("down_seconds") or 0))
+        try:
+            from manju import notify as _notify
+
+            _notify.send("✅ 服务已恢复",
+                         "漫剧管线服务恢复在线（离线约 %d 秒）" % int(tr.get("down_seconds") or 0),
+                         "info")
+        except Exception:  # noqa: BLE001
+            pass
+    elif tr.get("transition") == "offline":
+        msgs.append("⚠️ 服务刚掉线")
+
     if r.get("alerted"):
         ok = False
         msgs.append("服务心跳超时：age=%s 秒（已发告警 sent=%s）" % (st.get("age"), r.get("sent")))
