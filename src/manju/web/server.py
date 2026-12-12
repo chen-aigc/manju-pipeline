@@ -297,15 +297,6 @@ def _csrf_ok(request: Request) -> bool:
     return True          # 无 Origin/Referer → 命令行或测试，放行
 
 
-# 启动看门狗心跳线程：外部脚本（tools/ops/监控看门狗.py）靠它判断服务是否活着
-try:
-    from ..core import watchdog as _watchdog
-
-    _watchdog.start(interval=30)
-except Exception as exc:  # noqa: BLE001
-    print(f"[server] 看门狗启动失败（不影响服务）：{exc!r}")
-
-
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
     """最外层中间件：CSRF 校验 + 安全响应头。
