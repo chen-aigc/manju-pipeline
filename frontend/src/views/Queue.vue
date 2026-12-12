@@ -1,11 +1,6 @@
 <script setup>
-// 队列页：运行中/排队中任务、最大并发、单任务取消。
-// 数据来自 /api/jobs/queue；改并发走 POST /api/jobs/concurrency。
-// 单机自用并发给 1~2 就够，多了只会抢显存/CPU。
-
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
-import { stageLabel } from '../labels'
 
 const q = ref(null)
 const loading = ref(false)
@@ -50,10 +45,6 @@ function pct(row) {
 }
 
 onMounted(load)
-// 维护要点：
-// 1. 改并发的 POST 是「全局设置」不是「本页筛选」，保存后会影响所有任务调度；
-// 2. running 和 queued 分开两张表：混在一起看不出「卡住」还是「没轮到」；
-// 3. 取消按钮只对 running 有意义，queued 直接撤回即可（后端会处理）。
 </script>
 
 <template>
@@ -79,12 +70,7 @@ onMounted(load)
       <el-table v-if="q && q.running && q.running.length" :data="q.running" size="small">
         <el-table-column prop="id" label="任务" width="120" />
         <el-table-column prop="project" label="项目" width="150" />
-        <el-table-column label="发起人" width="110">
-          <template #default="{ row }">{{ row.owner || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="阶段" width="100">
-          <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
-        </el-table-column>
+        <el-table-column prop="stage" label="阶段" width="100" />
         <el-table-column prop="priority" label="优先级" width="100" />
         <el-table-column label="进度">
           <template #default="{ row }"><el-progress :percentage="pct(row)" :stroke-width="8" /></template>
@@ -103,9 +89,6 @@ onMounted(load)
       <el-table v-if="q && q.queued && q.queued.length" :data="q.queued" size="small">
         <el-table-column prop="id" label="任务" width="120" />
         <el-table-column prop="project" label="项目" width="150" />
-        <el-table-column label="发起人" width="110">
-          <template #default="{ row }">{{ row.owner || '—' }}</template>
-        </el-table-column>
         <el-table-column prop="stage" label="阶段" width="100" />
         <el-table-column prop="priority" label="优先级" width="100" />
         <el-table-column prop="priority_score" label="分值" width="90" />
