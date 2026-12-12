@@ -315,16 +315,24 @@ def set_settings(payload: dict = Body(...)):
             "note": "部分配置需重启服务生效"}
 
 @router.get("/api/audit-log")
-def audit_log(limit: int = 100, q: str = ""):
-    """操作审计：谁在什么时候用了哪个接口、成功没有。
+def audit_log(limit: int = 100, q: str = "", user: str = "", method: str = "",
+              minutes: int = 0, failed: int = 0):
+    """操作审计查询。
 
-    数据来自中间件统一写盘（core/audit.py），不在各接口里手写埋点 ——
-    所以新增接口自动就有审计，不会漏。q 可以按路径子串过滤。
+    参数（都可组合）：
+        limit    返回条数（默认 100）
+        q        接口路径子串，如 /api/settings
+        user     操作人子串，如 小王
+        method   方法精确匹配：POST / PUT / PATCH / DELETE
+        minutes  最近多少分钟（0 = 不限）
+        failed   1 = 只看失败（status >= 400）
     """
     from ...core import audit as _audit
 
     return {
-        "items": _audit.recent(limit=limit, path_filter=q),
+        "items": _audit.recent(limit=limit, path_filter=q, user=user,
+                               method=method, minutes=minutes,
+                               only_failed=bool(failed)),
         "summary": _audit.summary(1),
     }
 
