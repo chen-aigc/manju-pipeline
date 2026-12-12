@@ -67,42 +67,28 @@ def _thumb_for(src: Path) -> Path:
 def index():
     """首页入口。
 
-    优先级（2026-12-09 起）：
-        ① 新设计版 static/vue/          —— Element Plus，18 页，观感更好（默认）
-        ② 保真版   static/vue-legacy/   —— 复用 legacy 样式，用于平滑替换旧前端
-        ③ 原生版   static/app/
-        ④ 单文件   static/legacy/
+    优先级（2026-12-09 起）：保真 Vue 版 → 原生版 → legacy 单文件。
 
     为什么用重定向而不是直接读 HTML 返回：
-        Vue 构建产物的资源是相对路径（./assets/xxx），
-        只有在各自的 /static/<dir>/ 地址下才解析得对；
-        直接在 "/" 返回内容会让资源 404。
+        vue-legacy/index.html 里资源是相对路径（./assets/xxx），
+        只有在 /static/vue-legacy/ 这个 URL 下才解析得对；
+        直接在 "/" 返回它的内容会让资源 404。
 
     为什么留开关：
-        MANJU_WEB_ENTRY 可以指定用哪一套，出问题时 30 秒退回：
-            vue（默认）/ parity（保真版）/ legacy（旧原生版）
+        新前端万一某个页面出问题，设 MANJU_WEB_ENTRY=legacy 重启即回到旧前端，
+        不用改代码、也不用删文件。
     """
     entry = (os.environ.get("MANJU_WEB_ENTRY") or "").strip().lower()
-
-    candidates = []
-    if entry in ("parity", "vue-legacy"):
-        candidates = ["vue-legacy", "vue"]
-    elif entry in ("legacy", "app", "classic"):
-        candidates = []
-    else:
-        candidates = ["vue", "vue-legacy"]
-
-    for d in candidates:
-        p = STATIC_DIR / d / "index.html"
-        if p.exists():
-            return RedirectResponse("/static/%s/index.html" % d, status_code=307)
+    vue_index = STATIC_DIR / "vue-legacy" / "index.html"
+    if entry not in ("legacy", "app", "classic") and vue_index.exists():
+        return RedirectResponse("/static/vue-legacy/index.html", status_code=307)
 
     for rel in ("app/index.html", "legacy/index.html", "index.html"):
         p = STATIC_DIR / rel
         if p.exists():
             return HTMLResponse(p.read_text(encoding="utf-8"))
     return HTMLResponse(
-        "<h1>前端未安装</h1><p>缺少 static/vue/index.html</p>",
+        "<h1>前端未安装</h1><p>缺少 static/app/index.html</p>",
         status_code=500)
 
 
