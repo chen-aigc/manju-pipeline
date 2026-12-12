@@ -30,8 +30,6 @@ export const PROVIDER_LABELS = {
   kling: '可灵（快手）',
   vidu: '生数 Vidu',
   null: '不出视频（用静态图代替）',
-  consistency: '一致性检查',
-  none: '不配乐',
   // 配音 / 配乐
   ark: '火山方舟 TTS',
   edge: '微软 Edge TTS（免费）',
@@ -79,42 +77,4 @@ export const ENUM_OPTIONS = {
 // 把 provider id 翻成中文；没收录的退回原 id，不至于显示空白
 export function providerLabel(id) {
   return PROVIDER_LABELS[id] || id
-}
-
-
-// 流水线阶段 id → 中文。后端各种返回里都是 script/image/video 这种 id，
-// 页面表格直接显示英文观感很差，统一在这里翻译。
-export const STAGE_CN = {
-  script: '剧本',
-  image: '出图',
-  video: '视频',
-  audio: '配音',
-  tts: '配音',
-  bgm: '配乐',
-  edit: '剪辑',
-  report: '报表',
-  scene3d: '3D 场景',
-  radio: '电台',
-}
-
-export function stageLabel(id) {
-  return STAGE_CN[id] || id || '—'
-}
-
-// 任务/事件状态 → 中文。日志、巡检、队列等页面的状态列都走这里。
-export const STATUS_CN = {
-  ok: '成功',
-  degraded: '降级',
-  failed: '失败',
-  skipped: '跳过',
-  done: '已完成',
-  running: '进行中',
-  queued: '排队中',
-  cancelled: '已取消',
-  stale: '已中断',
-  pending: '等待人工',
-}
-
-export function statusLabel(id) {
-  return STATUS_CN[id] || id || '—'
 }
