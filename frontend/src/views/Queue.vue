@@ -79,6 +79,9 @@ onMounted(load)
       <el-table v-if="q && q.running && q.running.length" :data="q.running" size="small">
         <el-table-column prop="id" label="任务" width="120" />
         <el-table-column prop="project" label="项目" width="150" />
+        <el-table-column label="发起人" width="110">
+          <template #default="{ row }">{{ row.owner || '—' }}</template>
+        </el-table-column>
         <el-table-column label="阶段" width="100">
           <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
         </el-table-column>
@@ -100,6 +103,9 @@ onMounted(load)
       <el-table v-if="q && q.queued && q.queued.length" :data="q.queued" size="small">
         <el-table-column prop="id" label="任务" width="120" />
         <el-table-column prop="project" label="项目" width="150" />
+        <el-table-column label="发起人" width="110">
+          <template #default="{ row }">{{ row.owner || '—' }}</template>
+        </el-table-column>
         <el-table-column prop="stage" label="阶段" width="100" />
         <el-table-column prop="priority" label="优先级" width="100" />
         <el-table-column prop="priority_score" label="分值" width="90" />
