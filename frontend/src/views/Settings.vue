@@ -1,4 +1,8 @@
 <script setup>
+// 设置页：供应商下拉 + 预算/开关。
+// 数据来自 /api/settings（键值）+ /api/health（各环节可用实现列表）。
+// 为什么下拉而不是输入框：值是已注册插件的 id，手打错一个字母要到跑任务才炸。
+
 import { ref, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
@@ -61,6 +65,8 @@ const providerRows = computed(() =>
     })),
 )
 
+// 供应商字段单独一张表（key → 中文名 + health 里的实现列表），
+// 其余参数按 key 排序展示：后端 config 是动态的，新增键不用改前端也能列出来。
 const otherRows = computed(() => {
   const known = new Set(Object.keys(PROVIDER_FIELDS))
   return Object.keys(values.value)
