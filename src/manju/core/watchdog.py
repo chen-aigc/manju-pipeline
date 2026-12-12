@@ -106,8 +106,11 @@ def status(stale_after=120):
     if not hb:
         return {"alive": False, "reason": "没有心跳文件", "age": None}
     age = round(now - float(hb.get("ts") or 0), 1)
+    alive = age <= stale_after
     return {
-        "alive": age <= stale_after,
+        "alive": alive,
+        # 过期时也给一个人话原因（监控脚本原来会打印 None，看着像 bug）
+        "reason": "" if alive else "心跳过期（%s 秒前）" % int(age),
         "age": age,
         "stale_after": stale_after,
         "pid": hb.get("pid"),
