@@ -60,7 +60,7 @@ docker compose up -d          # 起服务
 
 ---
 
-> 38,257 行 Python ｜ 10 类 AI 能力 54 个实现 ｜ 140 个 REST 接口（122 个路径） ｜ 18 个管理页面 ｜ 742 个自动化测试（51% 覆盖）
+> 38,488 行 Python ｜ 10 类 AI 能力 54 个实现 ｜ 140 个 REST 接口（122 个路径） ｜ 18 个管理页面 ｜ 742 个自动化测试（51% 覆盖）
 
 > **关于提交历史（先说清楚，免得误会）**
 >
@@ -1398,7 +1398,7 @@ docker build --build-arg PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple \
 manju/
 ```
 ├── src/manju/              产品代码 38,257 行
-│   ├── core/               51 个核心模块
+│   ├── core/               52 个核心模块
 │   │   ├── orchestrator/       编排器包（2,052 行 / 6 个 mixin）
 │   │   ├── store.py            跨进程状态同步
 │   │   ├── lock.py             文件锁（双平台）
