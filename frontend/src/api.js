@@ -46,6 +46,13 @@ export const api = {
   authStatus: () => http.get('/api/auth/status'),
   login: (username, password) => http.post('/api/auth/login', { username, password }),
   logout: () => http.post('/api/auth/logout', {}),
+  // 队列 / 版本 / 账单 / 审计
+  queue: () => http.get('/api/jobs/queue'),
+  setConcurrency: (n) => http.post('/api/jobs/concurrency', { max_concurrent: n }),
+  versions: (name, chapter) => http.get('/api/versions/' + enc(name) + '/' + chapter),
+  spend: () => http.get('/api/spend'),
+  usage: (limit = 50) => http.get('/api/usage'),
+  audit: (name, chapter) => http.get('/api/audit/' + enc(name) + '/' + chapter),
   // 记忆库 / 设置
   memory: (name) => http.get('/api/memory/' + enc(name)),
   settings: () => http.get('/api/settings'),
