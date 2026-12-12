@@ -1,11 +1,6 @@
 <script setup>
-// 日志页：一集的运行事件流（阶段/实现/镜号/状态/耗时/成本），可按阶段筛。
-// 数据来自 /api/projects/{name}/{chapter}/logs。
-// 坑：events[].cost_si 单位是「万分之一元」，展示要除以 10000。
-
 import { ref, onMounted, computed } from 'vue'
 import { api } from '../api'
-import { stageLabel, providerLabel, statusLabel } from '../labels'
 
 const projects = ref([])
 const name = ref('')
@@ -16,8 +11,6 @@ const loading = ref(false)
 const err = ref('')
 const stageFilter = ref('')
 
-// 阶段筛选项从事件里现算，不写死 STAGES —— 历史事件里可能有已下线的阶段名，
-// 写死会让那些事件筛不出来。
 const stages = computed(() => [...new Set(events.value.map((e) => e.stage).filter(Boolean))])
 const filtered = computed(() =>
   stageFilter.value ? events.value.filter((e) => e.stage === stageFilter.value) : events.value,
@@ -77,7 +70,7 @@ onMounted(async () => {
         </el-select>
         <el-input-number v-model="chapter" :min="1" :max="99" @change="load" />
         <el-select v-model="stageFilter" placeholder="全部阶段" clearable style="width: 160px">
-          <el-option v-for="s in stages" :key="s" :label="stageLabel(s)" :value="s" />
+          <el-option v-for="s in stages" :key="s" :label="s" :value="s" />
         </el-select>
         <el-button type="primary" :loading="loading" @click="load">刷新</el-button>
         <span class="muted">共 {{ total }} 条事件</span>
@@ -85,18 +78,12 @@ onMounted(async () => {
 
       <el-table v-if="filtered.length" :data="filtered" size="small" max-height="620">
         <el-table-column prop="ts" label="时间" width="170" />
-        <el-table-column label="阶段" width="100">
-          <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
-        </el-table-column>
-        <el-table-column label="实现" width="180">
-          <template #default="{ row }">
-            <span :title="row.provider">{{ providerLabel(row.provider) }}</span>
-          </template>
-        </el-table-column>
+        <el-table-column prop="stage" label="阶段" width="100" />
+        <el-table-column prop="provider" label="实现" width="130" />
         <el-table-column prop="shot" label="镜号" width="80" />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
+            <el-tag :type="statusType(row.status)" size="small">{{ row.status }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="耗时" width="90">
