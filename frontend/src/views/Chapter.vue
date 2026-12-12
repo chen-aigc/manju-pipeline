@@ -1,4 +1,8 @@
 <script setup>
+// 章节页：成片信息（大小/分辨率/成本）+ 播放器 + 阶段记录 + 一键重跑。
+// 数据来自 /api/projects/{name}/{chapter}。
+// 注意：cost.known_yuan 对老数据可能是 0，真实扣费要看 logs 的 cost_si。
+
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 
@@ -57,6 +61,10 @@ onMounted(async () => {
   await loadProjects()
   await load()
 })
+// 维护要点：
+// 1. 「重跑这一集」是昂贵操作（可能几十块），按钮故意没有二次确认以外的保护，别写自动触发；
+// 2. cost.known_yuan 对 2026-11 之前的老数据是 0，看真实花费要配合日志页/账单页；
+// 3. video_url 是后端拼好的 /media 地址，前端不要再拼一遍（拼错就是 404）。
 </script>
 
 <template>

@@ -1,4 +1,8 @@
 <script setup>
+// 版本页：剧本版本数 + 最新版本信息 + 项目快照列表。
+// 数据来自 /api/versions/{name}/{chapter}。
+// 存在的意义：改剧本前先存快照，改坏了能回滚（回滚 0 元，重跑一集几十块）。
+
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 
@@ -33,6 +37,7 @@ function projectName(p) {
   return typeof p === 'string' ? p : (p.name || '')
 }
 
+// 剧本 JSON 通常几十 KB，用 B/KB 两档就够，不必上 MB 档位。
 function sizeText(n) {
   const v = Number(n || 0)
   if (!v) return '-'
@@ -43,6 +48,11 @@ onMounted(async () => {
   await loadProjects()
   await load()
 })
+// 维护要点：
+// 1. script_versions 是「剧本 JSON 的版本数」，snapshot_list 是「整个项目目录的快照」，
+//    两者不是一回事：前者回滚剧本，后者回滚全部产物；
+// 2. 快照体积可能很大，列表只显示元信息，不要在这里做预览；
+// 3. 回滚前先看 sha1，确认是想要的那一版。
 </script>
 
 <template>
