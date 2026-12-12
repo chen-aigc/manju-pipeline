@@ -1,8 +1,4 @@
 <script setup>
-// 插件页：各类实现的接口规范校验（不合规会标红）。
-// 数据来自 /api/plugins。
-// 用途：新增一个 provider 后先看这页，省得跑到那一步才炸。
-
 import { ref, onMounted, computed } from 'vue'
 import { api } from '../api'
 
@@ -22,8 +18,6 @@ async function load() {
   }
 }
 
-// 每类实现单独统计 total / bad：坏掉的实现要看得出是「哪一类里哪个」，
-// 只给一个总数的话排查还得自己翻。
 const kinds = computed(() => {
   const k = (data.value && data.value.kinds) || {}
   return Object.entries(k).map(([kind, list]) => ({
