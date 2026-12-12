@@ -154,3 +154,18 @@ body {
 }
 .login-logo { font-size: 40px; margin-bottom: 6px; }
 .login-card h2 { margin: 0 0 4px; color: #1e3c72; font-size: 20px; }
+/* 系统页「各环节可用实现」的插件标签：
+   为什么不用 el-tag：在 el-descriptions-item 的默认插槽里它渲染成空标签（实测），
+   这里用普通 span 画 chip，行为稳定、也更好控制换行。 */
+.plug-chip {
+  display: inline-block;
+  margin: 2px 6px 2px 0;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #ecf5ff;
+  color: #409eff;
+  border: 1px solid #d9ecff;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: default;
+}
