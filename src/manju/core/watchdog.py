@@ -119,6 +119,64 @@ def status(stale_after=120):
     }
 
 
+def state_path() -> Path:
+    """状态文件：记录「上次检查时服务是死是活」，用于判断离线/恢复的跳变。"""
+    env = os.environ.get("MANJU_WATCHDOG_STATE")
+    return Path(env) if env else _root() / "logs" / "watchdog_state.json"
+
+
+def track_transition(alive, path=None):
+    """记录并返回状态跳变：offline（刚掉线）/ recovered（刚恢复）/ ""（没变）。
+
+    为什么要单独做这个：
+        原来只报「离线」不报「恢复」—— 服务重启后没人知道什么时候好的，
+        也统计不出「这次挂了多久」。有跳变检测后日志会自动出现：
+            服务心跳超时 → 服务恢复（已离线 300 秒）
+        首次运行（没有状态文件）不会被误判成「刚离线」。
+    """
+    p = Path(path) if path else state_path()
+    now = time.time()
+    prev = None
+    try:
+        if p.exists():
+            prev = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        prev = None
+
+    transition = ""
+    down_seconds = 0
+    if prev is not None:
+        was_alive = bool(prev.get("alive"))
+        if was_alive and not alive:
+            transition = "offline"
+        elif (not was_alive) and alive:
+            transition = "recovered"
+            down_since = float(prev.get("down_since") or prev.get("checked_at") or now)
+            down_seconds = max(0, int(now - down_since))
+
+    # 掉线时记住开始时间；在线时清空
+    if alive:
+        down_since = None
+    else:
+        down_since = float((prev or {}).get("down_since") or now)
+
+    state = {
+        "alive": bool(alive),
+        "checked_at": round(now, 3),
+        "down_since": down_since,
+    }
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)
+    except Exception:  # noqa: BLE001
+        pass
+
+    return {"transition": transition, "down_seconds": down_seconds,
+            "was_alive": (prev or {}).get("alive") if prev else None}
+
+
 def check_and_alert(stale_after=180, last_alert_path=None, notify_fn=None):
     """检查心跳是否超时；超时就发飞书告警（带 30 分钟冷却）。
 
