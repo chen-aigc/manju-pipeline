@@ -1,102 +1,116 @@
 <script setup>
-// 记忆库（从 legacy 迁移）：角色 / 道具 / 世界观 / 剧情摘要。
-// 改这里等于改「这个角色在整部片子里长什么样」，跨镜一致性靠它。
-import { ref, onMounted } from 'vue'
-import { api } from '../api'
-
-const projects = ref([])
-const name = ref('')
-const data = ref(null)
-const msg = ref('')
-
-const projectName = (p) => (typeof p === 'string' ? p : p.name || '')
-const rows = (obj) => Object.entries(obj || {}).map(([k, v]) => ({ key: k, ...(v || {}) }))
-
-async function loadProjects() {
-  try {
-    const p = await api.projects()
-    projects.value = Array.isArray(p) ? p : p.projects || []
-    if (projects.value.length) name.value = projectName(projects.value[0])
-  } catch (e) {
-    msg.value = '读取项目失败：' + e.message
-  }
-}
-
-async function load() {
-  if (!name.value) return
-  msg.value = ''
-  try {
-    data.value = await api.memory(name.value)
-  } catch (e) {
-    msg.value = '读取失败：' + e.message
-    data.value = null
-  }
-}
-
-onMounted(async () => {
-  await loadProjects()
-  await load()
-})
+// 记忆（从 legacy 单文件迁移，HTML 原样保留以保证视觉一致）
+// TODO: 把写死的 DOM 换成响应式数据 + 接接口（接口清单见 backend routers）
 </script>
 
 <template>
-  <section id="view-memory">
+<section id="view-memory">
     <div class="panel">
-      <div style="display: flex; align-items: center; margin-bottom: 10px">
-        <h2 style="margin: 0">记忆库</h2>
-        <button class="ghost" style="margin-left: auto" @click="load">刷新</button>
-      </div>
+      <h2>记忆库</h2>
       <div class="row">
-        <div style="flex: 0 0 220px">
+        <div style="flex:0 0 260px">
           <label>项目</label>
-          <select v-model="name" @change="load">
-            <option v-for="p in projects" :key="projectName(p)" :value="projectName(p)">{{ projectName(p) }}</option>
-          </select>
+          <select id="memProject"></select>
+        </div>
+        <div style="display:flex; align-items:flex-end; gap:10px;">
+          <button class="ghost" id="btnMemReload">刷新</button>
+          <button class="primary" id="btnMemSave">保存修改</button>
+          <span class="muted" id="memHint"></span>
         </div>
       </div>
-      <p class="muted">{{ msg || '角色外貌 / seed / 处境 / 关系决定跨镜一致性；道具和地点用于场景复用。' }}</p>
-      <p v-if="data && data.corrupt" class="muted" style="color: #e5484d">记忆文件损坏，已降级为空</p>
+      <p class="muted" id="memMeta"></p>
     </div>
 
     <div class="panel">
-      <h2>角色（{{ rows(data && data.characters).length }}）</h2>
-      <table v-if="rows(data && data.characters).length" class="tbl">
-        <thead><tr><th>角色</th><th>英文外貌要点</th><th>seed</th><th>首现镜</th><th>当前处境</th></tr></thead>
-        <tbody>
-          <tr v-for="c in rows(data && data.characters)" :key="c.key">
-            <td>{{ c.key }}</td>
-            <td class="muted" style="font-size: 11px">{{ c.appearance_en || c.appearance_prompt || '' }}</td>
-            <td>{{ c.seed || '-' }}</td>
-            <td>{{ c.first_seen || '-' }}</td>
-            <td class="muted">{{ c.state || '' }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-else class="muted">还没有角色记忆</p>
+      <div style="display:flex; align-items:center; margin-bottom:10px;">
+        <h2 style="margin:0;">角色 <span class="muted" style="font-size:12px;">（外貌决定出图一致性）</span></h2>
+        <button class="ghost" id="btnAddChar" style="margin-left:auto;">＋ 新增角色</button>
+      </div>
+      <div id="charForm" class="mini-form hide">
+        <div class="row" style="margin-bottom:8px;">
+          <div style="flex:0 0 120px">
+            <label>名字</label><input id="ncName" placeholder="林越">
+          </div>
+          <div style="flex:0 0 150px">
+            <label>声音</label>
+            <select id="ncVoice">
+              <option value="zh-CN-YunxiNeural">男声·云希</option>
+              <option value="zh-CN-YunjianNeural">男声·云健</option>
+              <option value="zh-CN-XiaoxiaoNeural">女声·晓晓</option>
+              <option value="zh-CN-XiaoyiNeural">女声·晓伊</option>
+            </select>
+          </div>
+          <div style="flex:0 0 100px">
+            <label>Seed</label><input id="ncSeed" type="number" placeholder="可选">
+          </div>
+        </div>
+        <label>中文外貌</label>
+        <input id="ncCn" placeholder="黑发少年，青绿汉服，腰间挂断剑">
+        <label style="margin-top:8px;">英文外貌（给画图用，可留空自动翻译不了就手填）</label>
+        <input id="ncEn" placeholder="1boy, black hair, green hanfu, broken sword">
+        <div style="margin-top:10px; display:flex; gap:8px;">
+          <button class="primary" id="btnSaveChar">保存</button>
+          <button class="ghost" id="btnCancelChar">取消</button>
+        </div>
+      </div>
+      <div id="memChars"></div>
     </div>
 
     <div class="panel">
-      <h2>道具（{{ rows(data && data.props).length }}）</h2>
-      <table v-if="rows(data && data.props).length" class="tbl">
-        <thead><tr><th>道具</th><th>外观要点</th><th>持有者</th></tr></thead>
-        <tbody>
-          <tr v-for="c in rows(data && data.props)" :key="c.key">
-            <td>{{ c.key }}</td>
-            <td class="muted">{{ c.appearance_en || c.appearance_prompt || '' }}</td>
-            <td>{{ c.holder || '-' }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-else class="muted">还没有道具记忆</p>
+      <div style="display:flex; align-items:center; margin-bottom:10px;">
+        <h2 style="margin:0;">道具 <span class="muted" style="font-size:12px;">（防止剑变镰刀）</span></h2>
+        <button class="ghost" id="btnAddProp" style="margin-left:auto;">＋ 新增道具</button>
+      </div>
+      <div id="propForm" class="mini-form hide">
+        <div class="row" style="margin-bottom:8px;">
+          <div style="flex:0 0 140px">
+            <label>名字</label><input id="npName" placeholder="断剑">
+          </div>
+          <div>
+            <label>外观（英文）</label>
+            <input id="npApp" placeholder="broken sword, rusty blade, wooden hilt">
+          </div>
+        </div>
+        <div class="row" style="margin-bottom:8px;">
+          <div><label>持有者</label><input id="npHolder" placeholder="林越"></div>
+          <div><label>位置</label><input id="npLoc" placeholder="腰间"></div>
+        </div>
+        <div style="margin-top:10px; display:flex; gap:8px;">
+          <button class="primary" id="btnSaveProp">保存</button>
+          <button class="ghost" id="btnCancelProp">取消</button>
+        </div>
+      </div>
+      <div id="memProps"></div>
     </div>
 
     <div class="panel">
-      <h2>世界观 / 剧情摘要</h2>
-      <p v-if="data && data.rolling_summary" style="font-size: 13px; line-height: 1.8">{{ data.rolling_summary }}</p>
-      <p v-else class="muted">还没有剧情摘要</p>
-      <p v-if="data && data.world" class="muted" style="font-size: 12px; margin-top: 8px">
-        {{ JSON.stringify(data.world).slice(0, 400) }}
-      </p>
+      <h2>世界观</h2>
+      <div class="row">
+        <div>
+          <label>地点（每行一个：名称 = 描述）</label>
+          <textarea id="memLocations" rows="4"></textarea>
+        </div>
+        <div>
+          <label>规则（每行一条）</label>
+          <textarea id="memRules" rows="4"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>剧情与伏笔</h2>
+      <div class="row">
+        <div style="flex:0 0 120px">
+          <label>当前章</label>
+          <input id="memChapter" type="number">
+        </div>
+        <div>
+          <label>进度</label>
+          <input id="memProgress">
+        </div>
+      </div>
+      <label>未回收伏笔（每行一条）</label>
+      <textarea id="memFore" rows="3"></textarea>
     </div>
   </section>
 </template>
