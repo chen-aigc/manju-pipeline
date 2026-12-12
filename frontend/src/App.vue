@@ -1,4 +1,8 @@
 <script setup>
+// 应用外壳：顶部导航 + 路由出口。
+// 导航顺序按使用频率排：生产（总览/素材/审核/报告）→ 分析（章节/日志/审计/版本/
+// 记忆库/账单）→ 运维（队列/巡检/设置/系统/插件/回收站/3D）。
+
 import { useRoute, useRouter } from 'vue-router'
 import { computed } from 'vue'
 
