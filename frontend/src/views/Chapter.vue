@@ -3,6 +3,8 @@
 // 数据来自 /api/projects/{name}/{chapter}。
 // 注意：cost.known_yuan 对老数据可能是 0（当时没按单价记账），真实扣费看日志页/账单页。
 import { ref, computed, onMounted } from 'vue'
+import { ElMessageBox } from 'element-plus'
+import { usePolling } from '../resilience'
 import { api } from '../api'
 import { stageLabel, providerLabel } from '../labels'
 
@@ -116,7 +118,15 @@ async function load() {
 }
 
 async function retry() {
-  if (!window.confirm(`重跑《${name.value}》第 ${chapter.value} 集？会重新生成未完成的环节。`)) return
+  try {
+    await ElMessageBox.confirm(
+      `重跑《${name.value}》第 ${chapter.value} 集？会重新生成未完成的环节（会产生模型调用费用）。`,
+      '重跑本章',
+      { type: 'warning', confirmButtonText: '重跑', cancelButtonText: '取消' },
+    )
+  } catch (e) {
+    return
+  }
   try {
     await api.retryChapter(name.value, chapter.value)
     err.value = ''
@@ -137,6 +147,9 @@ onMounted(async () => {
   await loadProjects()
   await load()
 })
+
+// 章节详情自动刷新（5 秒）：跑任务时阶段/进度会变，靠手点刷新不现实
+usePolling(() => load(), 5000)
 
 // 维护要点：
 // 1. 「重跑这一集」是昂贵操作（可能几十块），必须二次确认，别写自动触发；

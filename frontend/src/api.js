@@ -2,10 +2,18 @@ import axios from 'axios'
 
 // 统一出口：后端是 FastAPI，路径都在 /api 下；
 // 鉴权走 localStorage 里的 token（和原生 JS 版保持同一套约定，方便新旧页面共存）。
+//
+// 前端容灾的三道保险都在这一层（页面不用各写一遍）：
+//   1. 超时 20s —— 后端卡死时页面不会永远转圈
+//   2. GET 自动重试 2 次（400/800ms 退避）—— 网络抖一下不用手动刷新
+//   3. 401 → 广播 manju:unauthorized —— 由 App 统一清 token 并跳登录
 const http = axios.create({
   baseURL: '',
   timeout: 20000,
 })
+
+const MAX_RETRY = 2
+const RETRY_BASE_MS = 400
 
 http.interceptors.request.use((cfg) => {
   const token = localStorage.getItem('manju_token') || ''
@@ -15,7 +23,33 @@ http.interceptors.request.use((cfg) => {
 
 http.interceptors.response.use(
   (res) => res.data,
-  (err) => {
+  async (err) => {
+    const cfg = err.config || {}
+    const status = err.response && err.response.status
+
+    // token 过期：只广播事件，跳转和提示交给 App（避免这里 import router 造成循环依赖）
+    if (status === 401) {
+      try {
+        window.dispatchEvent(new CustomEvent('manju:unauthorized'))
+      } catch (e) {
+        console.warn('[前端] 无法广播未授权事件', e)
+      }
+    }
+
+    // GET 才自动重试：写操作重试可能重复提交（幂等有后端 key 兜底，但前端不主动冒险）
+    const retryable =
+      cfg.method &&
+      cfg.method.toLowerCase() === 'get' &&
+      (!err.response || err.code === 'ECONNABORTED') &&
+      (cfg.__retry || 0) < MAX_RETRY
+    if (retryable) {
+      cfg.__retry = (cfg.__retry || 0) + 1
+      const wait = RETRY_BASE_MS * Math.pow(2, cfg.__retry - 1)
+      console.warn(`[前端] 请求失败，${wait}ms 后重试（${cfg.__retry}/${MAX_RETRY}）：${cfg.url}`)
+      await new Promise((r) => setTimeout(r, wait))
+      return http.request(cfg)
+    }
+
     const msg = err?.response?.data?.detail || err?.message || '请求失败'
     return Promise.reject(new Error(msg))
   },

@@ -4,10 +4,14 @@
 // 记忆库/账单）→ 运维（队列/巡检/设置/系统/插件/回收站/3D）。
 
 import { useRoute, useRouter } from 'vue-router'
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
+import { installNetworkWatchers } from './resilience'
 
 const route = useRoute()
 const router = useRouter()
+
+// 401 登出 / 断网恢复提示：挂一次，全站生效
+onMounted(() => installNetworkWatchers(router))
 
 // 顶部导航：18 页全部迁完，这里按使用频率排序（生产 → 审核 → 配置 → 运维）
 const tabs = [

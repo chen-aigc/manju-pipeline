@@ -4,7 +4,7 @@
 // 为什么要有：误删是真实事故，回收站比「确认弹窗」可靠得多。
 
 import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
 
 const items = ref([])
@@ -43,6 +43,15 @@ async function restore(id) {
 }
 
 async function purge(id) {
+  try {
+    await ElMessageBox.confirm(
+      '彻底删除后不可恢复（文件会被真正移除），确定吗？',
+      '彻底删除',
+      { type: 'error', confirmButtonText: '彻底删除', cancelButtonText: '取消' },
+    )
+  } catch (e) {
+    return // 用户点了取消
+  }
   try {
     await api.deleteTrash(id)
     ElMessage.success('已彻底删除')

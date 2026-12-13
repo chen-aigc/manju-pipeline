@@ -3,25 +3,29 @@
 // 数据来自 /api/jobs/queue；改并发走 POST /api/jobs/concurrency。
 // 单机自用并发给 1~2 就够，多了只会抢显存/CPU。
 
-import { ref, onMounted } from 'vue'
+import { ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
 import { stageLabel } from '../labels'
+import { usePolling } from '../resilience'
 
 const q = ref(null)
 const loading = ref(false)
 const err = ref('')
 const maxConcurrent = ref(1)
 
-async function load() {
-  loading.value = true
-  err.value = ''
+async function load(opts = {}) {
+  // 轮询时静默刷新：不闪 loading、失败不清空已有数据（避免页面「跳一下」）
+  const silent = opts && opts.silent
+  if (!silent) loading.value = true
+  if (!silent) err.value = ''
   try {
     q.value = await api.queue()
     if (q.value && q.value.max_concurrent) maxConcurrent.value = q.value.max_concurrent
   } catch (e) {
-    err.value = e.message
+    if (!silent) err.value = e.message
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -36,7 +40,17 @@ async function saveConcurrency() {
 
 async function cancelJob(id) {
   try {
+    await ElMessageBox.confirm(
+      '取消后这一集当前进度会保留（已完成的镜不会重跑），确定取消吗？',
+      '取消任务',
+      { type: 'warning', confirmButtonText: '取消任务', cancelButtonText: '再等等' },
+    )
+  } catch (e) {
+    return // 用户点了「再等等」
+  }
+  try {
     await api.cancelJob(id)
+    ElMessage.success('已请求取消')
     await load()
   } catch (e) {
     err.value = e.message
@@ -49,7 +63,8 @@ function pct(row) {
   return Math.min(100, Math.round((Number(pr.done || 0) / Number(pr.total)) * 100))
 }
 
-onMounted(load)
+// 队列页必须自动刷新：长任务跑完时用户不该靠手点「刷新」才知道
+usePolling(() => load({ silent: true }), 3000)
 // 维护要点：
 // 1. 改并发的 POST 是「全局设置」不是「本页筛选」，保存后会影响所有任务调度；
 // 2. running 和 queued 分开两张表：混在一起看不出「卡住」还是「没轮到」；
