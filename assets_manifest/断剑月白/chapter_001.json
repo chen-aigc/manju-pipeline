@@ -1,122 +1,1352 @@
 {
   "version": 1,
-  "root": "projects\\断剑月白\\chapter_001",
-  "created": "2026-12-13T19:02:36",
+  "root": "D:\\deepseek文件区\\manju-assets\\断剑月白\\chapter_001",
+  "created": "2026-12-13T20:22:45",
   "files": [
     {
-      "path": "script.json",
-      "size": 40872,
-      "hash": "5c6b75333e58f72b"
+      "path": "audio/full.mp3",
+      "size": 501740,
+      "hash": "8b4d85ac233e8394"
     },
     {
-      "path": "script_优化版.json",
-      "size": 39107,
-      "hash": "2839fa38091a7011"
+      "path": "audio/s01_01.mp3",
+      "size": 19437,
+      "hash": "b88f07a098197083"
     },
     {
-      "path": "script_优化版2.json",
-      "size": 38187,
-      "hash": "b902d93a4e4b8567"
+      "path": "audio/s03_01.mp3",
+      "size": 22701,
+      "hash": "05f784f17a0afd22"
     },
     {
-      "path": "script_旧.json",
-      "size": 29859,
-      "hash": "47dcdbb37d29b875"
+      "path": "audio/s04_01.mp3",
+      "size": 6765,
+      "hash": "f901903cccc72d7c"
     },
     {
-      "path": "story_state.json",
-      "size": 13508,
-      "hash": "54a8b6567e49f172"
+      "path": "audio/s06_01.mp3",
+      "size": 10029,
+      "hash": "712e85beecf01ca1"
     },
     {
-      "path": "剧本改动说明.md",
-      "size": 7142,
-      "hash": "5306266a08afa7e9"
+      "path": "audio/s09_01.mp3",
+      "size": 8685,
+      "hash": "1b4a57a3c0f54dea"
     },
     {
-      "path": "剧本改动说明2.md",
-      "size": 8902,
-      "hash": "4aafa23e77eadaa9"
+      "path": "audio/s10_01.mp3",
+      "size": 6765,
+      "hash": "c9315aff40620a5b"
     },
     {
-      "path": "素材包_断剑月白_第01集/04_字幕/字幕.srt",
-      "size": 2207,
-      "hash": "f69b0dc9c014f48b"
+      "path": "audio/s11_01.mp3",
+      "size": 8493,
+      "hash": "902069596f7d2059"
     },
     {
-      "path": "素材包_断剑月白_第01集/04_字幕/字幕_纯台词.srt",
-      "size": 989,
-      "hash": "6e5a21a971b5dbba"
+      "path": "audio/s12_01.mp3",
+      "size": 9837,
+      "hash": "0e11599ff1f44aac"
     },
     {
-      "path": "素材包_断剑月白_第01集/05_时间轴/manifest.json",
-      "size": 15472,
-      "hash": "b0fa63327cfc1b70"
+      "path": "audio/s14_01.mp3",
+      "size": 11757,
+      "hash": "4fc67c0fc88ce6e5"
     },
     {
-      "path": "素材包_断剑月白_第01集/05_时间轴/timeline.csv",
-      "size": 2594,
-      "hash": "56abbcf096597425"
+      "path": "audio/s15_01.mp3",
+      "size": 8493,
+      "hash": "0629f7eb76ed4ec9"
     },
     {
-      "path": "素材包_断剑月白_第01集/05_时间轴/重复报告.json",
-      "size": 112,
-      "hash": "5a176e53c26596c7"
+      "path": "audio/s16_01.mp3",
+      "size": 6765,
+      "hash": "f1c98aec6f73fbdf"
     },
     {
-      "path": "素材包_断剑月白_第01集/checklist.txt",
-      "size": 1348,
-      "hash": "677b25ad89be026c"
+      "path": "audio/s17_01.mp3",
+      "size": 10029,
+      "hash": "91aa162afd845f0b"
     },
     {
-      "path": "素材包_断剑月白_第01集/说明.md",
-      "size": 2259,
-      "hash": "1cbbc02c22abbcbc"
+      "path": "audio/s19_01.mp3",
+      "size": 9837,
+      "hash": "0beefadf01490883"
+    },
+    {
+      "path": "audio/s21_01.mp3",
+      "size": 19629,
+      "hash": "68c27bf78a176dd5"
+    },
+    {
+      "path": "audio/s22_01.mp3",
+      "size": 11757,
+      "hash": "0bddb6747b11c0ef"
+    },
+    {
+      "path": "audio/s23_01.mp3",
+      "size": 13101,
+      "hash": "6756528a42ddcd97"
+    },
+    {
+      "path": "audio/s24_01.mp3",
+      "size": 18093,
+      "hash": "0756a13eebeed068"
+    },
+    {
+      "path": "audio/s25_01.mp3",
+      "size": 18093,
+      "hash": "f2f9185afe4b37e1"
+    },
+    {
+      "path": "audio/s26_01.mp3",
+      "size": 18093,
+      "hash": "25dfc60453c46c23"
+    },
+    {
+      "path": "audio/s27_01.mp3",
+      "size": 22701,
+      "hash": "36dd65e5f7d3fc22"
+    },
+    {
+      "path": "audio/s28_01.mp3",
+      "size": 24429,
+      "hash": "07ca47d850df1961"
+    },
+    {
+      "path": "audio/s29_01.mp3",
+      "size": 24429,
+      "hash": "3c26a3d74ee25b2d"
+    },
+    {
+      "path": "audio/s30_01.mp3",
+      "size": 19629,
+      "hash": "767b22613fb6009f"
+    },
+    {
+      "path": "audio/s31_01.mp3",
+      "size": 18093,
+      "hash": "20a7527f461f39a1"
+    },
+    {
+      "path": "audio/s32_01.mp3",
+      "size": 14829,
+      "hash": "742897ad169791ad"
+    },
+    {
+      "path": "audio/s33_01.mp3",
+      "size": 18285,
+      "hash": "c985f6df46d5b976"
+    },
+    {
+      "path": "audio/s33_02.mp3",
+      "size": 13101,
+      "hash": "6bb5a280aa7fba57"
+    },
+    {
+      "path": "audio/s34_01.mp3",
+      "size": 5229,
+      "hash": "1fc504340db46703"
+    },
+    {
+      "path": "audio/s35_01.mp3",
+      "size": 22701,
+      "hash": "0f7c22a409f8162d"
+    },
+    {
+      "path": "audio/s36_01.mp3",
+      "size": 25965,
+      "hash": "fa113c64ec9edc31"
+    },
+    {
+      "path": "audio/s37_01.mp3",
+      "size": 16365,
+      "hash": "1c4733e3c84cae71"
+    },
+    {
+      "path": "audio/s38_01.mp3",
+      "size": 19629,
+      "hash": "4d434d756f7b6f79"
+    },
+    {
+      "path": "audio/s39_01.mp3",
+      "size": 5229,
+      "hash": "bcfba201f86fffd0"
+    },
+    {
+      "path": "audio/s40_01.mp3",
+      "size": 24429,
+      "hash": "09a48d7803d40798"
+    },
+    {
+      "path": "audio/shot_01.mp3",
+      "size": 19437,
+      "hash": "b88f07a098197083"
+    },
+    {
+      "path": "audio/shot_03.mp3",
+      "size": 22701,
+      "hash": "05f784f17a0afd22"
+    },
+    {
+      "path": "audio/shot_04.mp3",
+      "size": 6765,
+      "hash": "f901903cccc72d7c"
+    },
+    {
+      "path": "audio/shot_06.mp3",
+      "size": 10029,
+      "hash": "712e85beecf01ca1"
+    },
+    {
+      "path": "audio/shot_09.mp3",
+      "size": 8685,
+      "hash": "1b4a57a3c0f54dea"
+    },
+    {
+      "path": "audio/shot_10.mp3",
+      "size": 6765,
+      "hash": "c9315aff40620a5b"
+    },
+    {
+      "path": "audio/shot_11.mp3",
+      "size": 8493,
+      "hash": "902069596f7d2059"
+    },
+    {
+      "path": "audio/shot_12.mp3",
+      "size": 9837,
+      "hash": "0e11599ff1f44aac"
+    },
+    {
+      "path": "audio/shot_14.mp3",
+      "size": 11757,
+      "hash": "4fc67c0fc88ce6e5"
+    },
+    {
+      "path": "audio/shot_15.mp3",
+      "size": 8493,
+      "hash": "0629f7eb76ed4ec9"
+    },
+    {
+      "path": "audio/shot_16.mp3",
+      "size": 6765,
+      "hash": "f1c98aec6f73fbdf"
+    },
+    {
+      "path": "audio/shot_17.mp3",
+      "size": 10029,
+      "hash": "91aa162afd845f0b"
+    },
+    {
+      "path": "audio/shot_19.mp3",
+      "size": 9837,
+      "hash": "0beefadf01490883"
+    },
+    {
+      "path": "audio/shot_21.mp3",
+      "size": 19629,
+      "hash": "68c27bf78a176dd5"
+    },
+    {
+      "path": "audio/shot_22.mp3",
+      "size": 11757,
+      "hash": "0bddb6747b11c0ef"
+    },
+    {
+      "path": "audio/shot_23.mp3",
+      "size": 13101,
+      "hash": "6756528a42ddcd97"
+    },
+    {
+      "path": "audio/shot_24.mp3",
+      "size": 18093,
+      "hash": "0756a13eebeed068"
+    },
+    {
+      "path": "audio/shot_25.mp3",
+      "size": 18093,
+      "hash": "f2f9185afe4b37e1"
+    },
+    {
+      "path": "audio/shot_26.mp3",
+      "size": 18093,
+      "hash": "25dfc60453c46c23"
+    },
+    {
+      "path": "audio/shot_27.mp3",
+      "size": 22701,
+      "hash": "36dd65e5f7d3fc22"
+    },
+    {
+      "path": "audio/shot_28.mp3",
+      "size": 24429,
+      "hash": "07ca47d850df1961"
+    },
+    {
+      "path": "audio/shot_29.mp3",
+      "size": 24429,
+      "hash": "3c26a3d74ee25b2d"
+    },
+    {
+      "path": "audio/shot_30.mp3",
+      "size": 19629,
+      "hash": "767b22613fb6009f"
+    },
+    {
+      "path": "audio/shot_31.mp3",
+      "size": 18093,
+      "hash": "20a7527f461f39a1"
+    },
+    {
+      "path": "audio/shot_32.mp3",
+      "size": 14829,
+      "hash": "742897ad169791ad"
+    },
+    {
+      "path": "audio/shot_33.mp3",
+      "size": 31532,
+      "hash": "a77ced0bbba40714"
+    },
+    {
+      "path": "audio/shot_34.mp3",
+      "size": 5229,
+      "hash": "1fc504340db46703"
+    },
+    {
+      "path": "audio/shot_35.mp3",
+      "size": 22701,
+      "hash": "0f7c22a409f8162d"
+    },
+    {
+      "path": "audio/shot_36.mp3",
+      "size": 25965,
+      "hash": "fa113c64ec9edc31"
+    },
+    {
+      "path": "audio/shot_37.mp3",
+      "size": 16365,
+      "hash": "1c4733e3c84cae71"
+    },
+    {
+      "path": "audio/shot_38.mp3",
+      "size": 19629,
+      "hash": "4d434d756f7b6f79"
+    },
+    {
+      "path": "audio/shot_39.mp3",
+      "size": 5229,
+      "hash": "bcfba201f86fffd0"
+    },
+    {
+      "path": "audio/shot_40.mp3",
+      "size": 24429,
+      "hash": "09a48d7803d40798"
+    },
+    {
+      "path": "images/fix_03.png",
+      "size": 1092728,
+      "hash": "9988c17c5f10ede7"
+    },
+    {
+      "path": "images/fix_05.png",
+      "size": 1194463,
+      "hash": "841943056d11e914"
+    },
+    {
+      "path": "images/fix_07.png",
+      "size": 1157204,
+      "hash": "c6c4ee7209fc4607"
+    },
+    {
+      "path": "images/seed_03.png",
+      "size": 1090752,
+      "hash": "3f5abe0cf61b6718"
+    },
+    {
+      "path": "images/seed_05.png",
+      "size": 1236223,
+      "hash": "a500d024adc6a7bc"
+    },
+    {
+      "path": "images/seed_07.png",
+      "size": 1188968,
+      "hash": "62fef4c2d705ab5b"
+    },
+    {
+      "path": "images/shot_01.png",
+      "size": 1512631,
+      "hash": "7933ca9e5d50c373"
+    },
+    {
+      "path": "images/shot_02.png",
+      "size": 1339398,
+      "hash": "3133500b95cbf6c5"
+    },
+    {
+      "path": "images/shot_03.png",
+      "size": 1520123,
+      "hash": "9f7676d59d3f6acf"
+    },
+    {
+      "path": "images/shot_04.png",
+      "size": 1598285,
+      "hash": "6aacf1f7d5ebcb1f"
+    },
+    {
+      "path": "images/shot_05.png",
+      "size": 1475908,
+      "hash": "08a8513cab482dd2"
+    },
+    {
+      "path": "images/shot_06.png",
+      "size": 1459025,
+      "hash": "76863c6f3bcbb1f5"
+    },
+    {
+      "path": "images/shot_07.png",
+      "size": 1481015,
+      "hash": "67eb61748e074e8a"
+    },
+    {
+      "path": "images/shot_08.png",
+      "size": 1520768,
+      "hash": "346da3d2925e1329"
+    },
+    {
+      "path": "images/shot_09.png",
+      "size": 1363204,
+      "hash": "abeb04d014c5c9b5"
+    },
+    {
+      "path": "images/shot_10.png",
+      "size": 1424517,
+      "hash": "7d4ce0429b379428"
+    },
+    {
+      "path": "images/shot_11.png",
+      "size": 1416988,
+      "hash": "041d02527239ec81"
+    },
+    {
+      "path": "images/shot_12.png",
+      "size": 1462285,
+      "hash": "43a52ad40ec44f55"
+    },
+    {
+      "path": "images/shot_13.png",
+      "size": 1241601,
+      "hash": "71b4ab5bfc297047"
+    },
+    {
+      "path": "images/shot_14.png",
+      "size": 1463372,
+      "hash": "2a1bb2aab439eb8b"
+    },
+    {
+      "path": "images/shot_15.png",
+      "size": 1559030,
+      "hash": "f244238b0a7a4117"
+    },
+    {
+      "path": "images/shot_16.png",
+      "size": 1302196,
+      "hash": "5a8984bc4ca396af"
+    },
+    {
+      "path": "images/shot_17.png",
+      "size": 1483611,
+      "hash": "4de366cc25bfaabb"
+    },
+    {
+      "path": "images/shot_18.png",
+      "size": 1536131,
+      "hash": "9cb8097bec50e827"
+    },
+    {
+      "path": "images/shot_19.png",
+      "size": 1323024,
+      "hash": "5364ae1642a2187f"
+    },
+    {
+      "path": "images/shot_20.png",
+      "size": 1506691,
+      "hash": "16a8cfcb6a94a208"
+    },
+    {
+      "path": "images/shot_21.png",
+      "size": 1455839,
+      "hash": "99afbde3799ecb9b"
+    },
+    {
+      "path": "images/shot_22.png",
+      "size": 1484653,
+      "hash": "28153aeb63a2bf7b"
+    },
+    {
+      "path": "images/shot_23.png",
+      "size": 1573749,
+      "hash": "43366d2e5cad401b"
+    },
+    {
+      "path": "images/shot_24.png",
+      "size": 1467493,
+      "hash": "590a2b71426688db"
+    },
+    {
+      "path": "images/shot_25.png",
+      "size": 1424171,
+      "hash": "fae93301d0c7151e"
+    },
+    {
+      "path": "images/shot_26.png",
+      "size": 1465895,
+      "hash": "3d1fcca0ace00d0c"
+    },
+    {
+      "path": "images/shot_27.png",
+      "size": 1517126,
+      "hash": "5622d87c5a853cc3"
+    },
+    {
+      "path": "images/shot_28.png",
+      "size": 1328979,
+      "hash": "ecdf83a7e9fc8d85"
+    },
+    {
+      "path": "images/shot_29.png",
+      "size": 1416343,
+      "hash": "9e77e0a247d35294"
+    },
+    {
+      "path": "images/shot_30.png",
+      "size": 1354817,
+      "hash": "004206635afa83e4"
+    },
+    {
+      "path": "images/shot_31.png",
+      "size": 1407695,
+      "hash": "c83451db3ca8d8ad"
+    },
+    {
+      "path": "images/shot_32.png",
+      "size": 1418920,
+      "hash": "81f968794a1789d9"
+    },
+    {
+      "path": "images/shot_33.png",
+      "size": 1424439,
+      "hash": "d2a4db3574f1c72a"
+    },
+    {
+      "path": "images/shot_34.png",
+      "size": 1538942,
+      "hash": "0200db236f9a4a93"
+    },
+    {
+      "path": "images/shot_35.png",
+      "size": 1328938,
+      "hash": "c8fb6124b94b7235"
+    },
+    {
+      "path": "images/shot_36.png",
+      "size": 1410699,
+      "hash": "38d990b01703a210"
+    },
+    {
+      "path": "images/shot_37.png",
+      "size": 1537085,
+      "hash": "28ca5851eee05ed7"
+    },
+    {
+      "path": "images/shot_38.png",
+      "size": 1507813,
+      "hash": "02f6b1cf3350a6ac"
+    },
+    {
+      "path": "images/shot_39.png",
+      "size": 1345413,
+      "hash": "7cc84f558fb8d0b1"
+    },
+    {
+      "path": "images/shot_40.png",
+      "size": 1416990,
+      "hash": "6a321a706877ce98"
+    },
+    {
+      "path": "images/test_sheet.png",
+      "size": 3118251,
+      "hash": "28b74100df938282"
+    },
+    {
+      "path": "images/test_sheet_strict.png",
+      "size": 3013569,
+      "hash": "0d0d8b7f1430902b"
+    },
+    {
+      "path": "images/test_single.png",
+      "size": 3191653,
+      "hash": "a21a472f8d8d31f9"
+    },
+    {
+      "path": "images/variants/shot_001/v001_20261118_230924.meta.json",
+      "size": 214,
+      "hash": "66ed833701ee5d76"
+    },
+    {
+      "path": "images/variants/shot_001/v001_20261118_230924.png",
+      "size": 184,
+      "hash": "ed8129f16b036f57"
+    },
+    {
+      "path": "images/variants/shot_001/v002_20261118_230939.meta.json",
+      "size": 214,
+      "hash": "3088bfe23c08e5c6"
+    },
+    {
+      "path": "images/variants/shot_001/v002_20261118_230939.png",
+      "size": 184,
+      "hash": "ed8129f16b036f57"
+    },
+    {
+      "path": "images_new/char_linyue.png",
+      "size": 2961350,
+      "hash": "1f0166b946321c73"
+    },
+    {
+      "path": "images_new/shot_01.png",
+      "size": 2963128,
+      "hash": "13738e3c971bf6fc"
+    },
+    {
+      "path": "images_new/shot_04.png",
+      "size": 2723269,
+      "hash": "549a18fd86111068"
+    },
+    {
+      "path": "images_new/shot_07.png",
+      "size": 2546352,
+      "hash": "e451e9f153b53e7f"
+    },
+    {
+      "path": "images_new/shot_09.png",
+      "size": 2508109,
+      "hash": "9fd8892d6682484c"
+    },
+    {
+      "path": "images_new/shot_10.png",
+      "size": 3024416,
+      "hash": "59f247335b72b0ed"
+    },
+    {
+      "path": "images_new/shot_14.png",
+      "size": 2616460,
+      "hash": "5efb0a32e314c134"
+    },
+    {
+      "path": "images_v2/char_linyue_v2.png",
+      "size": 3068411,
+      "hash": "aee64d9d9d2d67e3"
+    },
+    {
+      "path": "images_v2/char_linyue_v3.png",
+      "size": 3036759,
+      "hash": "e7e891ecd16fa7e6"
+    },
+    {
+      "path": "images_v2/shot_01.png",
+      "size": 3224334,
+      "hash": "a836f9b83099628e"
+    },
+    {
+      "path": "images_v2/shot_02.png",
+      "size": 2917491,
+      "hash": "c8a75cfcc35786b3"
+    },
+    {
+      "path": "images_v2/shot_03.png",
+      "size": 2977600,
+      "hash": "2edfab7d6d4fc779"
+    },
+    {
+      "path": "images_v2/shot_04.png",
+      "size": 3145031,
+      "hash": "73e34b921605d0b2"
+    },
+    {
+      "path": "images_v2/shot_05.png",
+      "size": 2972416,
+      "hash": "3da3a8a6535b0568"
+    },
+    {
+      "path": "images_v2/shot_06.png",
+      "size": 2991053,
+      "hash": "9b83278447b13231"
+    },
+    {
+      "path": "images_v2/shot_07.png",
+      "size": 2889129,
+      "hash": "25ed52c70872c313"
+    },
+    {
+      "path": "images_v2/shot_08.png",
+      "size": 3028654,
+      "hash": "73e94fca77452617"
+    },
+    {
+      "path": "images_v2/shot_08_v2.png",
+      "size": 3046931,
+      "hash": "c84981d0e533e32b"
+    },
+    {
+      "path": "images_v2/shot_09.png",
+      "size": 3099311,
+      "hash": "9d85148de2721da9"
+    },
+    {
+      "path": "images_v2/shot_10.png",
+      "size": 3104731,
+      "hash": "d5a9723e0d4149fc"
+    },
+    {
+      "path": "images_v2/shot_11.png",
+      "size": 3051678,
+      "hash": "d9cb2dacbfbdcfb1"
+    },
+    {
+      "path": "images_v2/shot_12.png",
+      "size": 2944005,
+      "hash": "eacd7b112c776eed"
+    },
+    {
+      "path": "images_v2/shot_12_v2.png",
+      "size": 2898276,
+      "hash": "44fcfd0db448ecb7"
+    },
+    {
+      "path": "images_v2/shot_12_v3.png",
+      "size": 2942035,
+      "hash": "9953299522988bb8"
+    },
+    {
+      "path": "images_v2/shot_13.png",
+      "size": 3071111,
+      "hash": "885cba6b69465465"
+    },
+    {
+      "path": "images_v2/shot_14.png",
+      "size": 3147398,
+      "hash": "434b8c653729a34a"
+    },
+    {
+      "path": "images_v2/shot_15.png",
+      "size": 3000417,
+      "hash": "eaa426ec885c82b7"
+    },
+    {
+      "path": "images_v2/shot_16.png",
+      "size": 2972927,
+      "hash": "a7db610ec948a798"
+    },
+    {
+      "path": "images_v2/shot_17.png",
+      "size": 2853225,
+      "hash": "be3e524ec72d1124"
+    },
+    {
+      "path": "images_v2/shot_18.png",
+      "size": 3078937,
+      "hash": "7e479d1c37847c0d"
+    },
+    {
+      "path": "images_v2/shot_18_v2.png",
+      "size": 2913641,
+      "hash": "09ab474c983e7209"
+    },
+    {
+      "path": "images_v2/shot_19.png",
+      "size": 2973526,
+      "hash": "3fb5fd63d78ed6f0"
+    },
+    {
+      "path": "images_v2/shot_20.png",
+      "size": 3242467,
+      "hash": "a4c83c45f994cb74"
+    },
+    {
+      "path": "images_v2/shot_21.png",
+      "size": 2876590,
+      "hash": "11d62145c2be6268"
+    },
+    {
+      "path": "videos_v2/shot_01.mp4",
+      "size": 7341942,
+      "hash": "154072379ffa459b"
+    },
+    {
+      "path": "videos_v2/shot_02.mp4",
+      "size": 7380031,
+      "hash": "59318da37df55a59"
+    },
+    {
+      "path": "videos_v2/shot_03.mp4",
+      "size": 7319335,
+      "hash": "3914b3639736e70f"
+    },
+    {
+      "path": "videos_v2/shot_04.mp4",
+      "size": 6078771,
+      "hash": "37a46e689e5de18c"
+    },
+    {
+      "path": "videos_v2/shot_05.mp4",
+      "size": 6692092,
+      "hash": "b254e5678c08fc97"
+    },
+    {
+      "path": "videos_v2/shot_06.mp4",
+      "size": 6180064,
+      "hash": "8d02895d85636e56"
+    },
+    {
+      "path": "videos_v2/shot_07.mp4",
+      "size": 2585121,
+      "hash": "025caf3d5d11fa5e"
+    },
+    {
+      "path": "videos_v2/shot_08.mp4",
+      "size": 5857825,
+      "hash": "5bb133e1b507fafd"
+    },
+    {
+      "path": "videos_v2/shot_09.mp4",
+      "size": 6573565,
+      "hash": "ad2775a8942aa07f"
+    },
+    {
+      "path": "videos_v2/shot_10.mp4",
+      "size": 6643088,
+      "hash": "6916bf3a67ee64d3"
+    },
+    {
+      "path": "videos_v2/shot_11.mp4",
+      "size": 6569020,
+      "hash": "9c1de7f879d02516"
+    },
+    {
+      "path": "videos_v2/shot_12.mp4",
+      "size": 5836262,
+      "hash": "e8358e07d77be79d"
+    },
+    {
+      "path": "videos_v2/shot_13.mp4",
+      "size": 6892468,
+      "hash": "8406f66ee0fcf536"
+    },
+    {
+      "path": "videos_v2/shot_14.mp4",
+      "size": 6112365,
+      "hash": "391d874e9ceb3f1b"
+    },
+    {
+      "path": "videos_v2/shot_15.mp4",
+      "size": 6186176,
+      "hash": "734e846de556b13c"
+    },
+    {
+      "path": "videos_v2/shot_16.mp4",
+      "size": 6072496,
+      "hash": "928fa649590e26b5"
+    },
+    {
+      "path": "videos_v2/shot_17.mp4",
+      "size": 6058730,
+      "hash": "5c25ccc4e0dee58f"
+    },
+    {
+      "path": "videos_v2/shot_18.mp4",
+      "size": 7033184,
+      "hash": "bc96125a18b5a810"
+    },
+    {
+      "path": "videos_v2/shot_19.mp4",
+      "size": 3966894,
+      "hash": "d9cb8c9cb691afef"
+    },
+    {
+      "path": "videos_v2/shot_20.mp4",
+      "size": 6354227,
+      "hash": "5c03c433cdf72abf"
+    },
+    {
+      "path": "videos_v2/shot_21.mp4",
+      "size": 6572973,
+      "hash": "3f6783ca2e890317"
     }
   ],
-  "total_bytes": 202558,
+  "total_bytes": 306746896,
   "files_by_hash": {
-    "5c6b75333e58f72b": [
-      "script.json"
+    "8b4d85ac233e8394": [
+      "audio/full.mp3"
     ],
-    "2839fa38091a7011": [
-      "script_优化版.json"
+    "b88f07a098197083": [
+      "audio/s01_01.mp3",
+      "audio/shot_01.mp3"
     ],
-    "b902d93a4e4b8567": [
-      "script_优化版2.json"
+    "05f784f17a0afd22": [
+      "audio/s03_01.mp3",
+      "audio/shot_03.mp3"
     ],
-    "47dcdbb37d29b875": [
-      "script_旧.json"
+    "f901903cccc72d7c": [
+      "audio/s04_01.mp3",
+      "audio/shot_04.mp3"
     ],
-    "54a8b6567e49f172": [
-      "story_state.json"
+    "712e85beecf01ca1": [
+      "audio/s06_01.mp3",
+      "audio/shot_06.mp3"
     ],
-    "5306266a08afa7e9": [
-      "剧本改动说明.md"
+    "1b4a57a3c0f54dea": [
+      "audio/s09_01.mp3",
+      "audio/shot_09.mp3"
     ],
-    "4aafa23e77eadaa9": [
-      "剧本改动说明2.md"
+    "c9315aff40620a5b": [
+      "audio/s10_01.mp3",
+      "audio/shot_10.mp3"
     ],
-    "f69b0dc9c014f48b": [
-      "素材包_断剑月白_第01集/04_字幕/字幕.srt"
+    "902069596f7d2059": [
+      "audio/s11_01.mp3",
+      "audio/shot_11.mp3"
     ],
-    "6e5a21a971b5dbba": [
-      "素材包_断剑月白_第01集/04_字幕/字幕_纯台词.srt"
+    "0e11599ff1f44aac": [
+      "audio/s12_01.mp3",
+      "audio/shot_12.mp3"
     ],
-    "b0fa63327cfc1b70": [
-      "素材包_断剑月白_第01集/05_时间轴/manifest.json"
+    "4fc67c0fc88ce6e5": [
+      "audio/s14_01.mp3",
+      "audio/shot_14.mp3"
     ],
-    "56abbcf096597425": [
-      "素材包_断剑月白_第01集/05_时间轴/timeline.csv"
+    "0629f7eb76ed4ec9": [
+      "audio/s15_01.mp3",
+      "audio/shot_15.mp3"
     ],
-    "5a176e53c26596c7": [
-      "素材包_断剑月白_第01集/05_时间轴/重复报告.json"
+    "f1c98aec6f73fbdf": [
+      "audio/s16_01.mp3",
+      "audio/shot_16.mp3"
     ],
-    "677b25ad89be026c": [
-      "素材包_断剑月白_第01集/checklist.txt"
+    "91aa162afd845f0b": [
+      "audio/s17_01.mp3",
+      "audio/shot_17.mp3"
     ],
-    "1cbbc02c22abbcbc": [
-      "素材包_断剑月白_第01集/说明.md"
+    "0beefadf01490883": [
+      "audio/s19_01.mp3",
+      "audio/shot_19.mp3"
+    ],
+    "68c27bf78a176dd5": [
+      "audio/s21_01.mp3",
+      "audio/shot_21.mp3"
+    ],
+    "0bddb6747b11c0ef": [
+      "audio/s22_01.mp3",
+      "audio/shot_22.mp3"
+    ],
+    "6756528a42ddcd97": [
+      "audio/s23_01.mp3",
+      "audio/shot_23.mp3"
+    ],
+    "0756a13eebeed068": [
+      "audio/s24_01.mp3",
+      "audio/shot_24.mp3"
+    ],
+    "f2f9185afe4b37e1": [
+      "audio/s25_01.mp3",
+      "audio/shot_25.mp3"
+    ],
+    "25dfc60453c46c23": [
+      "audio/s26_01.mp3",
+      "audio/shot_26.mp3"
+    ],
+    "36dd65e5f7d3fc22": [
+      "audio/s27_01.mp3",
+      "audio/shot_27.mp3"
+    ],
+    "07ca47d850df1961": [
+      "audio/s28_01.mp3",
+      "audio/shot_28.mp3"
+    ],
+    "3c26a3d74ee25b2d": [
+      "audio/s29_01.mp3",
+      "audio/shot_29.mp3"
+    ],
+    "767b22613fb6009f": [
+      "audio/s30_01.mp3",
+      "audio/shot_30.mp3"
+    ],
+    "20a7527f461f39a1": [
+      "audio/s31_01.mp3",
+      "audio/shot_31.mp3"
+    ],
+    "742897ad169791ad": [
+      "audio/s32_01.mp3",
+      "audio/shot_32.mp3"
+    ],
+    "c985f6df46d5b976": [
+      "audio/s33_01.mp3"
+    ],
+    "6bb5a280aa7fba57": [
+      "audio/s33_02.mp3"
+    ],
+    "1fc504340db46703": [
+      "audio/s34_01.mp3",
+      "audio/shot_34.mp3"
+    ],
+    "0f7c22a409f8162d": [
+      "audio/s35_01.mp3",
+      "audio/shot_35.mp3"
+    ],
+    "fa113c64ec9edc31": [
+      "audio/s36_01.mp3",
+      "audio/shot_36.mp3"
+    ],
+    "1c4733e3c84cae71": [
+      "audio/s37_01.mp3",
+      "audio/shot_37.mp3"
+    ],
+    "4d434d756f7b6f79": [
+      "audio/s38_01.mp3",
+      "audio/shot_38.mp3"
+    ],
+    "bcfba201f86fffd0": [
+      "audio/s39_01.mp3",
+      "audio/shot_39.mp3"
+    ],
+    "09a48d7803d40798": [
+      "audio/s40_01.mp3",
+      "audio/shot_40.mp3"
+    ],
+    "a77ced0bbba40714": [
+      "audio/shot_33.mp3"
+    ],
+    "9988c17c5f10ede7": [
+      "images/fix_03.png"
+    ],
+    "841943056d11e914": [
+      "images/fix_05.png"
+    ],
+    "c6c4ee7209fc4607": [
+      "images/fix_07.png"
+    ],
+    "3f5abe0cf61b6718": [
+      "images/seed_03.png"
+    ],
+    "a500d024adc6a7bc": [
+      "images/seed_05.png"
+    ],
+    "62fef4c2d705ab5b": [
+      "images/seed_07.png"
+    ],
+    "7933ca9e5d50c373": [
+      "images/shot_01.png"
+    ],
+    "3133500b95cbf6c5": [
+      "images/shot_02.png"
+    ],
+    "9f7676d59d3f6acf": [
+      "images/shot_03.png"
+    ],
+    "6aacf1f7d5ebcb1f": [
+      "images/shot_04.png"
+    ],
+    "08a8513cab482dd2": [
+      "images/shot_05.png"
+    ],
+    "76863c6f3bcbb1f5": [
+      "images/shot_06.png"
+    ],
+    "67eb61748e074e8a": [
+      "images/shot_07.png"
+    ],
+    "346da3d2925e1329": [
+      "images/shot_08.png"
+    ],
+    "abeb04d014c5c9b5": [
+      "images/shot_09.png"
+    ],
+    "7d4ce0429b379428": [
+      "images/shot_10.png"
+    ],
+    "041d02527239ec81": [
+      "images/shot_11.png"
+    ],
+    "43a52ad40ec44f55": [
+      "images/shot_12.png"
+    ],
+    "71b4ab5bfc297047": [
+      "images/shot_13.png"
+    ],
+    "2a1bb2aab439eb8b": [
+      "images/shot_14.png"
+    ],
+    "f244238b0a7a4117": [
+      "images/shot_15.png"
+    ],
+    "5a8984bc4ca396af": [
+      "images/shot_16.png"
+    ],
+    "4de366cc25bfaabb": [
+      "images/shot_17.png"
+    ],
+    "9cb8097bec50e827": [
+      "images/shot_18.png"
+    ],
+    "5364ae1642a2187f": [
+      "images/shot_19.png"
+    ],
+    "16a8cfcb6a94a208": [
+      "images/shot_20.png"
+    ],
+    "99afbde3799ecb9b": [
+      "images/shot_21.png"
+    ],
+    "28153aeb63a2bf7b": [
+      "images/shot_22.png"
+    ],
+    "43366d2e5cad401b": [
+      "images/shot_23.png"
+    ],
+    "590a2b71426688db": [
+      "images/shot_24.png"
+    ],
+    "fae93301d0c7151e": [
+      "images/shot_25.png"
+    ],
+    "3d1fcca0ace00d0c": [
+      "images/shot_26.png"
+    ],
+    "5622d87c5a853cc3": [
+      "images/shot_27.png"
+    ],
+    "ecdf83a7e9fc8d85": [
+      "images/shot_28.png"
+    ],
+    "9e77e0a247d35294": [
+      "images/shot_29.png"
+    ],
+    "004206635afa83e4": [
+      "images/shot_30.png"
+    ],
+    "c83451db3ca8d8ad": [
+      "images/shot_31.png"
+    ],
+    "81f968794a1789d9": [
+      "images/shot_32.png"
+    ],
+    "d2a4db3574f1c72a": [
+      "images/shot_33.png"
+    ],
+    "0200db236f9a4a93": [
+      "images/shot_34.png"
+    ],
+    "c8fb6124b94b7235": [
+      "images/shot_35.png"
+    ],
+    "38d990b01703a210": [
+      "images/shot_36.png"
+    ],
+    "28ca5851eee05ed7": [
+      "images/shot_37.png"
+    ],
+    "02f6b1cf3350a6ac": [
+      "images/shot_38.png"
+    ],
+    "7cc84f558fb8d0b1": [
+      "images/shot_39.png"
+    ],
+    "6a321a706877ce98": [
+      "images/shot_40.png"
+    ],
+    "28b74100df938282": [
+      "images/test_sheet.png"
+    ],
+    "0d0d8b7f1430902b": [
+      "images/test_sheet_strict.png"
+    ],
+    "a21a472f8d8d31f9": [
+      "images/test_single.png"
+    ],
+    "66ed833701ee5d76": [
+      "images/variants/shot_001/v001_20261118_230924.meta.json"
+    ],
+    "ed8129f16b036f57": [
+      "images/variants/shot_001/v001_20261118_230924.png",
+      "images/variants/shot_001/v002_20261118_230939.png"
+    ],
+    "3088bfe23c08e5c6": [
+      "images/variants/shot_001/v002_20261118_230939.meta.json"
+    ],
+    "1f0166b946321c73": [
+      "images_new/char_linyue.png"
+    ],
+    "13738e3c971bf6fc": [
+      "images_new/shot_01.png"
+    ],
+    "549a18fd86111068": [
+      "images_new/shot_04.png"
+    ],
+    "e451e9f153b53e7f": [
+      "images_new/shot_07.png"
+    ],
+    "9fd8892d6682484c": [
+      "images_new/shot_09.png"
+    ],
+    "59f247335b72b0ed": [
+      "images_new/shot_10.png"
+    ],
+    "5efb0a32e314c134": [
+      "images_new/shot_14.png"
+    ],
+    "aee64d9d9d2d67e3": [
+      "images_v2/char_linyue_v2.png"
+    ],
+    "e7e891ecd16fa7e6": [
+      "images_v2/char_linyue_v3.png"
+    ],
+    "a836f9b83099628e": [
+      "images_v2/shot_01.png"
+    ],
+    "c8a75cfcc35786b3": [
+      "images_v2/shot_02.png"
+    ],
+    "2edfab7d6d4fc779": [
+      "images_v2/shot_03.png"
+    ],
+    "73e34b921605d0b2": [
+      "images_v2/shot_04.png"
+    ],
+    "3da3a8a6535b0568": [
+      "images_v2/shot_05.png"
+    ],
+    "9b83278447b13231": [
+      "images_v2/shot_06.png"
+    ],
+    "25ed52c70872c313": [
+      "images_v2/shot_07.png"
+    ],
+    "73e94fca77452617": [
+      "images_v2/shot_08.png"
+    ],
+    "c84981d0e533e32b": [
+      "images_v2/shot_08_v2.png"
+    ],
+    "9d85148de2721da9": [
+      "images_v2/shot_09.png"
+    ],
+    "d5a9723e0d4149fc": [
+      "images_v2/shot_10.png"
+    ],
+    "d9cb2dacbfbdcfb1": [
+      "images_v2/shot_11.png"
+    ],
+    "eacd7b112c776eed": [
+      "images_v2/shot_12.png"
+    ],
+    "44fcfd0db448ecb7": [
+      "images_v2/shot_12_v2.png"
+    ],
+    "9953299522988bb8": [
+      "images_v2/shot_12_v3.png"
+    ],
+    "885cba6b69465465": [
+      "images_v2/shot_13.png"
+    ],
+    "434b8c653729a34a": [
+      "images_v2/shot_14.png"
+    ],
+    "eaa426ec885c82b7": [
+      "images_v2/shot_15.png"
+    ],
+    "a7db610ec948a798": [
+      "images_v2/shot_16.png"
+    ],
+    "be3e524ec72d1124": [
+      "images_v2/shot_17.png"
+    ],
+    "7e479d1c37847c0d": [
+      "images_v2/shot_18.png"
+    ],
+    "09ab474c983e7209": [
+      "images_v2/shot_18_v2.png"
+    ],
+    "3fb5fd63d78ed6f0": [
+      "images_v2/shot_19.png"
+    ],
+    "a4c83c45f994cb74": [
+      "images_v2/shot_20.png"
+    ],
+    "11d62145c2be6268": [
+      "images_v2/shot_21.png"
+    ],
+    "154072379ffa459b": [
+      "videos_v2/shot_01.mp4"
+    ],
+    "59318da37df55a59": [
+      "videos_v2/shot_02.mp4"
+    ],
+    "3914b3639736e70f": [
+      "videos_v2/shot_03.mp4"
+    ],
+    "37a46e689e5de18c": [
+      "videos_v2/shot_04.mp4"
+    ],
+    "b254e5678c08fc97": [
+      "videos_v2/shot_05.mp4"
+    ],
+    "8d02895d85636e56": [
+      "videos_v2/shot_06.mp4"
+    ],
+    "025caf3d5d11fa5e": [
+      "videos_v2/shot_07.mp4"
+    ],
+    "5bb133e1b507fafd": [
+      "videos_v2/shot_08.mp4"
+    ],
+    "ad2775a8942aa07f": [
+      "videos_v2/shot_09.mp4"
+    ],
+    "6916bf3a67ee64d3": [
+      "videos_v2/shot_10.mp4"
+    ],
+    "9c1de7f879d02516": [
+      "videos_v2/shot_11.mp4"
+    ],
+    "e8358e07d77be79d": [
+      "videos_v2/shot_12.mp4"
+    ],
+    "8406f66ee0fcf536": [
+      "videos_v2/shot_13.mp4"
+    ],
+    "391d874e9ceb3f1b": [
+      "videos_v2/shot_14.mp4"
+    ],
+    "734e846de556b13c": [
+      "videos_v2/shot_15.mp4"
+    ],
+    "928fa649590e26b5": [
+      "videos_v2/shot_16.mp4"
+    ],
+    "5c25ccc4e0dee58f": [
+      "videos_v2/shot_17.mp4"
+    ],
+    "bc96125a18b5a810": [
+      "videos_v2/shot_18.mp4"
+    ],
+    "d9cb8c9cb691afef": [
+      "videos_v2/shot_19.mp4"
+    ],
+    "5c03c433cdf72abf": [
+      "videos_v2/shot_20.mp4"
+    ],
+    "3f6783ca2e890317": [
+      "videos_v2/shot_21.mp4"
     ]
   }
 }
