@@ -120,6 +120,10 @@ class VectorIndex:
                 return obj
             obj._index_bytes = idx_path.read_bytes()
             obj.engine = "native"
+            # 必须记住 k/n：search 的「小索引全探测」靠 self.k 决定 nprobe，
+            # 忘了赋值会让 nprobe=0 → C++ 侧退化成只扫 1 个桶 → 结果偶尔缺条（真踩过）
+            obj.k = kk
+            obj.n = n
             obj.meta["k"] = kk
             return obj
         finally:
