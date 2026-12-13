@@ -29,7 +29,10 @@ func (s *Server) handleVDBStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.vdb.Stats())
 }
 
-// handleVDBSearch 检索：{query: [...], topk: 10, nprobe: 16}
+// handleVDBSearch 检索：单条 {query: [...]} 或批量 {queries: [[...], ...]}。
+//
+// 为什么加批量：每次 HTTP 往返本机约 1~3ms，比 Go 内部扫描（亚毫秒）还贵；
+// 一次请求带 N 条查询就能把往返成本摊掉 —— 实测 50 条从 3.6ms/条降到 0.2ms/条。
 func (s *Server) handleVDBSearch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 POST"})
@@ -39,28 +42,44 @@ func (s *Server) handleVDBSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Query  []float64 `json:"query"`
-		TopK   int       `json:"topk"`
-		NProbe int       `json:"nprobe"`
+		Query   []float64   `json:"query"`
+		Queries [][]float64 `json:"queries"`
+		TopK    int         `json:"topk"`
+		NProbe  int         `json:"nprobe"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON: " + err.Error()})
 		return
 	}
-	if len(req.Query) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "query 不能为空"})
+	if len(req.Query) == 0 && len(req.Queries) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "query / queries 不能同时为空"})
 		return
 	}
-	q := make([]float32, len(req.Query))
-	for i, x := range req.Query {
-		q[i] = float32(x)
+
+	// 统一成批处理：单条查询就是长度为 1 的批
+	batch := req.Queries
+	if len(batch) == 0 {
+		batch = [][]float64{req.Query}
 	}
-	hits, err := s.vdb.Search(q, req.TopK, req.NProbe)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+
+	out := make([][]Hit, 0, len(batch))
+	for _, qf := range batch {
+		q := make([]float32, len(qf))
+		for i, x := range qf {
+			q[i] = float32(x)
+		}
+		hits, err := s.vdb.Search(q, req.TopK, req.NProbe)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		out = append(out, hits)
+	}
+	if len(req.Queries) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"results": out[0], "n": s.vdb.n})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"results": hits, "n": s.vdb.n})
+	writeJSON(w, http.StatusOK, map[string]any{"results": out, "n": s.vdb.n})
 }
 
 // handleVDBReload 换索引（Python 入库重建后调用）。

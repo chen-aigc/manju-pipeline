@@ -36,10 +36,11 @@ class GoServiceError(RuntimeError):
 class GoService:
     """Go 任务服务的轻量客户端。"""
 
-    def __init__(self, base_url=None, timeout=10):
-        """base_url 默认读 MANJU_GO_SERVICE 环境变量，没有就用 127.0.0.1:8600。"""
+    def __init__(self, base_url=None, timeout=10, token=None):
+        """base_url 默认读 MANJU_GO_SERVICE，token 默认读 MANJU_GO_TOKEN。"""
         self.base_url = (base_url or os.environ.get("MANJU_GO_SERVICE") or DEFAULT_URL).rstrip("/")
         self.timeout = timeout
+        self.token = token if token is not None else os.environ.get("MANJU_GO_TOKEN", "")
 
     # ---------- 内部 ----------
     def _request(self, method, path, payload=None):
@@ -49,6 +50,8 @@ class GoService:
         if payload is not None:
             data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             headers["Content-Type"] = "application/json; charset=utf-8"
+        if self.token:
+            headers["X-Manju-Token"] = self.token
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:

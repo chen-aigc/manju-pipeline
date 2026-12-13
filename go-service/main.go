@@ -27,6 +27,8 @@ func main() {
 	workers := flag.Int("workers", 4, "并发 worker 数")
 	statePath := flag.String("state", "state.json", "任务状态文件（空字符串=不持久化）")
 	vdbPath := flag.String("vdb", "", "向量索引路径（给 --vdb 才启用检索接口）")
+	token := flag.String("token", os.Getenv("MANJU_GO_TOKEN"),
+		"接口 token（默认读 MANJU_GO_TOKEN；空=不鉴权，仅限本机）")
 	flag.Parse()
 
 	store := NewStore(*statePath)
@@ -40,6 +42,7 @@ func main() {
 	}
 
 	srv := NewServer(store, *workers)
+	srv.token = *token
 	srv.Start()
 	for _, id := range store.QueuedIDs() {
 		srv.Enqueue(id)
@@ -65,9 +68,13 @@ func main() {
 	mux.HandleFunc("/vdb/search", srv.handleVDBSearch)
 	mux.HandleFunc("/vdb/reload", srv.handleVDBReload)
 
+	if *token == "" {
+		fmt.Println("[go-service] ⚠️ 未设置 token：接口无鉴权，仅建议监听 127.0.0.1")
+	}
+
 	httpSrv := &http.Server{
 		Addr:              *addr,
-		Handler:           mux,
+		Handler:           srv.authMiddleware(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	fmt.Printf("[go-service] listening on http://%s (workers=%d)\n", *addr, *workers)

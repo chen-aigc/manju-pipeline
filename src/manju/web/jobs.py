@@ -316,7 +316,18 @@ class JobManager:
                 try:
                     info = goexec.poll_job(task)
                 except Exception as exc:  # noqa: BLE001
-                    # Go 服务短暂不可用不该把任务判死；下一轮再试
+                    msg = str(exc)
+                    if "404" in msg:
+                        # 对账：Go 侧已经没有这个任务（服务重启且状态没恢复，或索引被清）
+                        # 继续重试只会永远 running —— 判失败并写清原因
+                        job.status = "failed"
+                        job.error = "Go 侧任务不存在（服务重启或状态丢失，已判失败）"[:500]
+                        with self._cond:
+                            self._go_tasks.pop(job_id, None)
+                        self._finish_job(job)
+                        print(f"[jobs] {job_id} 对账失败：Go 侧无此任务")
+                        continue
+                    # 其他错误（连不上、超时）不应把任务判死，下一轮再试
                     print(f"[jobs] 轮询 {job_id} 失败（稍后重试）：{exc!r}")
                     continue
 

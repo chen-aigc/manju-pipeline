@@ -76,3 +76,35 @@ def test_native_json_contract(tmp_path):
         assert set(r) == {"path", "size", "hash"}
         assert len(r["hash"]) == 16
         json.dumps(r)  # 可序列化
+
+
+def test_xxh64_selftest_vectors():
+    """XXH64 必须对得上 python-xxhash 的权威值（红队要求的标准向量）。"""
+    import subprocess
+
+    exe = native.find_binary()
+    if exe is None:
+        return
+    proc = subprocess.run([str(exe), "--selftest"], capture_output=True)
+    assert proc.returncode == 0, proc.stdout.decode("utf-8", "replace") + proc.stderr.decode()
+    assert b"7/7 ok" in proc.stdout
+
+
+def test_unicode_and_emoji_filenames(tmp_path):
+    """文件名含中文/emoji 时不能崩（std::filesystem 曾抛 illegal byte sequence）。"""
+    import subprocess
+
+    exe = native.find_binary()
+    if exe is None:
+        return
+    root = tmp_path / "uni"
+    root.mkdir()
+    (root / "中文素材.txt").write_bytes(b"hello")
+    (root / "emoji-🐟.txt").write_bytes(b"hello")  # 与上一条内容相同，应同 hash
+    proc = subprocess.run([str(exe), "--root", str(root), "--jobs", "2"],
+                          capture_output=True)
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")[-400:]
+    lines = [ln for ln in proc.stdout.decode("utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 2, "两个文件都应被扫到"
+    hashes = {json.loads(ln)["hash"] for ln in lines}
+    assert len(hashes) == 1, "同内容必须同 hash"

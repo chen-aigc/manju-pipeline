@@ -35,6 +35,12 @@ VERSION = 1
 DEFAULT_GO_URL = "http://127.0.0.1:8600"
 
 
+def _go_headers():
+    """Go 服务要求的鉴权头（未配置 token 时为空，服务端也不校验）。"""
+    token = os.environ.get("MANJU_GO_TOKEN", "")
+    return {"X-Manju-Token": token} if token else {}
+
+
 def find_binary():
     """找 vdb.exe：环境变量优先，其次仓库编译产物；没有返回 None。"""
     env = os.environ.get("MANJU_VDB_BIN")
@@ -225,24 +231,26 @@ class VectorIndex:
         """
         base = (base_url or os.environ.get("MANJU_GO_SERVICE") or DEFAULT_GO_URL).rstrip("/")
         mat = _normalize(np.asarray(queries, dtype=np.float32))
-        out = []
-        for q in mat:
-            body = json.dumps({"query": [float(x) for x in q], "topk": int(topk),
-                               "nprobe": int(nprobe)}).encode("utf-8")
-            req = urllib.request.Request(base + "/vdb/search", data=body, method="POST",
-                                         headers={"Content-Type": "application/json"})
-            try:
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    payload = json.loads(resp.read().decode("utf-8"))
-            except (urllib.error.URLError, urllib.error.HTTPError, ValueError) as exc:
-                raise RuntimeError("Go 检索服务不可用：%s" % exc) from exc
-            out.append([(int(r["id"]), float(r["score"])) for r in payload.get("results", [])])
-        return out
+        body = json.dumps({"queries": [[float(x) for x in q] for q in mat],
+                           "topk": int(topk), "nprobe": int(nprobe)}).encode("utf-8")
+        req = urllib.request.Request(base + "/vdb/search", data=body, method="POST",
+                                     headers={"Content-Type": "application/json", **_go_headers()})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, urllib.error.HTTPError, ValueError) as exc:
+            raise RuntimeError("Go 检索服务不可用：%s" % exc) from exc
+        results = payload.get("results", [])
+        # 批量返回是「每查询一个列表」；单条查询时服务端返回扁平列表
+        if results and isinstance(results[0], dict):
+            results = [results]
+        return [[(int(r["id"]), float(r["score"])) for r in one] for one in results]
 
     def go_stats(self, base_url=None, timeout=10):
         """读 Go 侧索引状态（确认 reload 生效）。"""
         base = (base_url or os.environ.get("MANJU_GO_SERVICE") or DEFAULT_GO_URL).rstrip("/")
-        with urllib.request.urlopen(base + "/vdb/stats", timeout=timeout) as resp:
+        req = urllib.request.Request(base + "/vdb/stats", headers=_go_headers())
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     def reload_go(self, base_url=None, timeout=30):
@@ -250,6 +258,6 @@ class VectorIndex:
         base = (base_url or os.environ.get("MANJU_GO_SERVICE") or DEFAULT_GO_URL).rstrip("/")
         body = json.dumps({"path": str(self.path)}).encode("utf-8")
         req = urllib.request.Request(base + "/vdb/reload", data=body, method="POST",
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": "application/json", **_go_headers()})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))

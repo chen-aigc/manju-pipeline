@@ -18,7 +18,8 @@ type Server struct {
 	queue  chan string
 	worker int
 	done   chan struct{}
-	vdb    *VDB // 向量检索（--vdb 未指定时为 nil）
+	vdb    *VDB   // 向量检索（--vdb 未指定时为 nil）
+	token  string // 非空时所有接口（/health 除外）要求 X-Manju-Token
 }
 
 func NewServer(store *Store, workers int) *Server {
