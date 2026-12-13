@@ -13,7 +13,11 @@ endif()
 add_executable(fingerprint fingerprint/fp.cpp)
 target_compile_definitions(fingerprint PRIVATE NOMINMAX)
 
+add_executable(vdb vectordb/vdb.cpp)
+target_compile_definitions(vdb PRIVATE NOMINMAX)
+
 # Windows 上静态链接运行库，拷到别的机器也能跑（不需要装 MSYS2）
 if (MINGW)
   target_link_options(fingerprint PRIVATE -static -static-libgcc -static-libstdc++)
+  target_link_options(vdb PRIVATE -static -static-libgcc -static-libstdc++)
 endif()

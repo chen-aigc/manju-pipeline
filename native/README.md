@@ -77,3 +77,74 @@ C++ 原生    : 0.09 秒  2768 MB/s
 · 路径按 UTF-8 输出，中文路径可用；但非 Windows 平台未验证
 · 不做增量（每次都全量扫）；上万文件全量仍很快
 ```
+
+---
+
+# vectordb：本地向量检索（IVF-Flat）
+
+> 给「角色记忆 / 场景锚点 / 台词检索」用的最小向量库：k-means 聚类 + 倒排表，能落盘、能批量查。
+> 代码在 `native/vectordb/vdb.cpp`（约 380 行），Python 封装在 `src/manju/core/vectordb.py`。
+
+## 为什么自己写
+
+```
+数据量    几万~几十万条，单机
+需求      只要 top-k（余弦相似度），不要分布式、不要多租户
+取舍      引 Milvus/Qdrant 得单独跑服务、多一套运维；这里一个 exe + 一个 .vdb 文件
+```
+
+## 命令
+
+```powershell
+vdb build  --vectors in.f32 --index out.vdb [--k 256] [--iters 8]
+vdb search --index out.vdb --query q.f32 [--topk 10] [--nprobe 16]
+vdb stats  --index out.vdb
+```
+
+```
+输入 .f32   magic "FVEC" + dim(u32) + n(u64) + float32 数据（行主序）
+索引 .vdb   magic "MJDV" + version + dim + n + k + 质心 + offsets + ids + 向量
+输出       每行 {"q":查询序号,"id":N,"score":0.123}；计时走 stderr
+```
+
+## Python 用法
+
+```python
+from manju.core.vectordb import VectorIndex
+
+idx = VectorIndex.build(vectors, k=256)     # vectors: (n, dim) float32
+idx.save("roles.vdb")
+
+idx = VectorIndex.load("roles.vdb")
+idx.search(query, topk=5, nprobe=16)        # [(id, score), ...]
+idx.search_many(queries, topk=5, nprobe=16) # 批量：一次进程调用
+```
+
+**没有 vdb.exe 时自动退回 numpy 暴力**（精确、慢一点），接口不变。
+
+## 实测（2026-12-13）
+
+| 规模 | 建索引 | 纯扫描/条 | numpy 暴力/条 | 加速 | recall@10 |
+|---|---|---|---|---|---|
+| 10 万 × 64，nprobe=16 | 0.83 秒 / 24.8 MB | 0.67 ms | 1.60 ms | **2.4x** | 0.88 |
+| 30 万 × 128，nprobe=32 | 6.6 秒 / 147.8 MB | 3.71 ms | 6.92 ms | **1.9x** | 0.86 |
+
+复现：`python tools\ops\向量检索对比.py --n 300000 --dim 128 --queries 200 --nprobe 32 --k 256`
+
+**诚实结论**：
+
+```
+10 万 × 64 维：numpy 暴力只要 1.6ms/条 —— 这个规模直接用 numpy，IVF 加载成本摊不平
+30 万 × 128 维 + 批量查询：IVF 才划算（总耗时 1.6x，纯扫描 1.9x）
+向量库真正的价值：索引可落盘、可增量维护、不占 Python 内存（numpy 要让整矩阵常驻）
+```
+
+## 设计取舍
+
+```
+· IVF 而不是 HNSW：HNSW 更快但实现复杂、删除困难；IVF 的「nprobe 换召回」好解释好调
+· k-means 只在小样本（≤1 万）上跑：聚类只决定候选桶，精度靠 nprobe 兜
+· 批量查询：进程启动 + 加载索引是固定成本，单条查询会被它淹没（40ms → 0.7ms）
+· 归一化在写入和查询前各做一次：余弦 = 点积，省掉每次开方
+```
+
