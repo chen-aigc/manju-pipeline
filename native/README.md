@@ -246,3 +246,124 @@ set MANJU_GO_SERVICE=http://127.0.0.1:8600
 
 默认仍是 `local`：本机单跑不需要额外进程；需要「重启不丢任务 / 并发上限统一」时再切。
 
+---
+
+# 调用链：C++ 是怎么被用上的
+
+> 这一节回答一个容易被问倒的问题：**C++ 不是被链接进 Python/Go，而是以独立进程被调用。**
+> 每条调用链、参数、回传格式、失败回退都写在下面。
+
+## 一、总览（三种调用方式）
+
+```
+① Python → subprocess → fingerprint.exe    （素材指纹 / 重复检测）
+② Python → subprocess → vdb.exe            （建索引 / 检索兜底 / 增量 add·del）
+③ 手工命令行 → 直接跑 exe                   （调试 / CI selftest）
+
+Go 服务不调用 C++：它直接用 Go 读 .vdb 文件（格式解析在 go-service/vdb.go）。
+```
+
+**为什么 Go 不调 C++**：检索是高频路径，每次起进程要重新读索引（实测 30~50ms/条）；
+Go 常驻内存后单条降到亚毫秒。C++ 只负责「算一次」的重活（建索引 / 批量指纹）。
+
+## 二、链路 ①：素材指纹
+
+```
+Python 调用方
+  packages:
+  ├─ core/native.py  fingerprint() / report()          ← 统一入口
+  ├─ core/pack_export.py  _scan_duplicates()           ← 素材包导出时
+  └─ tools/ops/素材清单.py / 原生指纹对比.py             ← 命令行工具
+        │
+        │  subprocess.run([exe, "--root", 目录, "--jobs", N])
+        ▼
+  native/bin/fingerprint.exe
+        │  stdout: 每行一个 {"path","size","hash"}（UTF-8 JSONL）
+        │  stderr: "files: N, jobs: M" + 警告
+        ▼
+  Python 解析 JSONL → duplicates() 分组 → 报告
+```
+
+**参数与回传**
+
+```
+--root <目录>    必填，递归扫描（跳过重解析点，深度上限 64）
+--jobs N         线程池大小，默认 hardware_concurrency
+--out <文件>      可选，输出写文件而不是 stdout
+--selftest       不扫描，只校验 XXH64 标准向量（CI 用）
+```
+
+**失败回退**：`native.find_binary()` 找不到 exe → `core/native.py` 用
+Python hashlib 兜底，接口不变；exe 崩溃/超时返回 None，调用方同样回退。
+
+## 三、链路 ②：向量库（建索引与检索）
+
+```
+Python（入库，低频重活）
+  core/vectordb.py
+    VectorIndex.build(vectors, ids)
+      │  写临时 .f32（magic "FVEC" + dim + n + float32）
+      │  ids 非 0..n-1 时写 ids.txt
+      │  subprocess.run([vdb.exe, "build", "--vectors", f, "--index", v, "--k", K, "--ids", ids])
+      ▼
+    vdb.exe  →  写 .vdb（magic "MJDV" + 版本 + dim + n + k + 质心 + offsets + ids + 向量）
+      │
+      ├─ VectorIndex.search()   → subprocess [vdb.exe, "search", "--index", ..., "--query", q.f32,
+      │                            "--topk", K, "--nprobe", P]
+      │                            stdout: 每行 {"q":序号,"id":N,"score":s}
+      │                            stderr: {"load_ms":..,"scan_ms":..,"queries":N}
+      ├─ VectorIndex.add()/delete() → subprocess [vdb.exe, "add|del", "--index", ..., "--ids", ...]
+      └─ VectorIndex.stats()        → subprocess [vdb.exe, "stats", "--index", ...]
+```
+
+```
+Go（检索，高频轻活）
+  manju-service.exe --vdb <索引>
+    go-service/vdb.go  read .vdb → 内存（centroids/offsets/ids/vectors）
+    POST /vdb/search {query(s), topk, nprobe} → 纯内存扫描 → top-k
+  Python 侧 VectorIndex.search_via_go() 只发 HTTP，不再起进程
+```
+
+**为什么检索有两条路**：单机批量场景（几十条查询）直接 `vdb.exe` 够了；
+需要常驻/并发/多调用方时切 `MANJU_VECTOR_BACKEND=go`。
+
+## 四、链路 ③：手工与 CI
+
+```powershell
+# 自检（CI 里跑）：XXH64 对照 python-xxhash 的 7 条标准向量
+native\bin\fingerprint.exe --selftest
+
+# 直接扫目录（调试）
+native\bin\fingerprint.exe --root D:\素材 --jobs 8 --out D:\tmp\fp.jsonl
+
+# 建索引 / 查规模（不经过 Python）
+native\bin\vdb.exe build  --vectors v.f32 --index a.vdb --k 256
+native\bin\vdb.exe stats  --index a.vdb
+native\bin\vdb.exe search --index a.vdb --query q.f32 --nprobe 16 --topk 10
+```
+
+## 五、传参上的两个坑（都已处理）
+
+```
+① 中文路径
+   cmd.exe 用系统 ANSI(GBK) 传参、g++/Windows API 期望 UTF-8/宽字符
+   → native/build.bat 先把源码拷到 %TEMP% 再编译，产物拷回
+   → fingerprint.cpp 的 arg_to_wide() 对 argv 先试 CP_UTF8 再试 CP_ACP
+
+② 目录里存在非 UTF-8 文件名
+   std::filesystem 的窄转换会抛 filesystem_error 直接崩进程（真实踩过）
+   → 改用 Win32 FindFirstFileW / CreateFileW 全程宽字符，输出统一转 UTF-8
+```
+
+## 六、回传格式约定（跨语言契约）
+
+```
+fingerprint stdout   {"path":"...","size":N,"hash":"16位hex"} 每行一条
+vdb search stdout    {"q":0,"id":7,"score":0.93} 每行一条（批量时 q 区分查询）
+vdb add/del stdout   {"n":176,"k":16}
+vdb stats stdout     {"n":176,"dim":8,"k":16,"nprobe":8}
+所有 stderr          人类可读日志（计时、警告）；调用方只解析 stdout
+```
+
+**改格式时必须三处同改**：C++ 写 → Go 读（go-service/vdb.go）→ Python 解析
+（core/vectordb.py），并跑 `tests/test_cross_lang.py` 一致性测试。
