@@ -41,10 +41,13 @@ def main():
 
     t0 = time.time()
     jobs = []
+    submit_t0 = time.time()
     for i in range(4):
         job = mgr.submit("demo", [1], stages=["script", "image", "video"])
         jobs.append(job)
-    print("  已提交 %d 个任务" % len(jobs))
+    submit_ms = (time.time() - submit_t0) * 1000
+    print("  已提交 %d 个任务（submit 总耗时 %.0f 毫秒 —— 异步，不等执行）" % (
+        len(jobs), submit_ms))
 
     deadline = time.time() + 120
     while time.time() < deadline:

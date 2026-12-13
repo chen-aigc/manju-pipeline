@@ -1,22 +1,24 @@
 # -*- coding: utf-8 -*-
-"""把「跑一个 Job」交给 Go 服务：Python 侧只负责打包参数、轮询进度、收结果。
+"""Go 服务调用层：把「一个 Job」变成可提交、可轮询、可取消的异步任务。
 
-为什么单独一个模块：
-    web/jobs.py 是调度器，不该混进 HTTP 客户端细节。这里只做一件事：
-    给定一个 Job → 生成 payload → 提交 Go → 轮询进度/取消 → 读回 result.json。
+为什么拆成 submit / poll / cancel 三个原语：
+    同步版（run_via_go）要在一个线程里等到结束；彻底异步之后，
+    提交和收尾发生在不同线程，必须能分开调用，否则又会占住线程。
 
-契约（与 core/jobcmd.py、go-service 一致）：
+约定（与 core/jobcmd.py、go-service 一致）：
     · payload.json / progress.jsonl / result.json 都放在 work_root/jobs/<job_id>/
     · Go 任务用 idem_key = job.id，重复提交不会跑两遍
 """
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
 from ..core.goservice import GoService, GoServiceError
 
 FINAL_STATES = ("succeeded", "failed", "cancelled")
+DEFAULT_TIMEOUT = 6 * 3600
 
 
 def job_work_dir(work_root, job_id):
@@ -41,12 +43,12 @@ def build_payload(job, projects_dir, work_dir, dry_run=False):
         "projects_dir": str(projects_dir),
         "progress_file": str(Path(work_dir) / "progress.jsonl"),
         "result_file": str(Path(work_dir) / "result.json"),
-        "dry_run": bool(dry_run),
+        "dry_run": dry_run,
     }
 
 
 def read_progress(progress_file):
-    """读最后一行进度（Go 侧轮询时也只需要最新一条）。"""
+    """读最后一行进度（轮询时也只需要最新一条）。"""
     try:
         with open(progress_file, "r", encoding="utf-8") as f:
             last = None
@@ -59,12 +61,19 @@ def read_progress(progress_file):
         return None
 
 
-def run_via_go(job, projects_dir, work_root, on_progress=None, on_state=None,
-               poll=0.5, dry_run=False, service=None, timeout_sec=6 * 3600):
-    """提交给 Go 执行，轮询到终态后返回 {status, ok, error, results, needs_manual}。
+def _read_result(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:  # noqa: BLE001
+        return None
 
-    on_progress(dict) 每发现新进度调用一次；on_state(str) 在 queued/running 变化时调用；
-    取消通过 job._cancel 事件触发（会转发成 DELETE /jobs/{id}）。
+
+def submit_job(job, projects_dir, work_root, service=None, dry_run=False,
+               timeout_sec=DEFAULT_TIMEOUT):
+    """提交任务，立即返回 task 句柄（不等执行）。
+
+    返回的 dict 会被 JobManager 存起来，供 monitor 线程轮询与取消。
     """
     svc = service or GoService()
     work_dir = job_work_dir(work_root, job.id)
@@ -73,57 +82,66 @@ def run_via_go(job, projects_dir, work_root, on_progress=None, on_state=None,
     payload_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
                             encoding="utf-8")
 
-    argv = [os.environ.get("MANJU_PYTHON") or __import__("sys").executable,
+    argv = [os.environ.get("MANJU_PYTHON") or sys.executable,
             "-m", "manju.core.jobcmd", "--payload", str(payload_path)]
     go_id, created = svc.submit("job-%s" % job.project, argv,
                                 cwd=str(Path(work_root).resolve()),
                                 timeout_sec=timeout_sec, idem_key=job.id)
-    if on_state:
-        on_state("queued" if created else "running")
+    return {"service": svc, "go_id": go_id, "payload": payload,
+            "work_dir": work_dir, "created": created, "timeout_sec": timeout_sec}
 
-    last_line = None
+
+def poll_job(task, job=None):
+    """轮询一次：返回 {status, progress, result}（result 只在终态时有值）。"""
+    svc = task["service"]
+    state = svc.get(task["go_id"])
+    status = state.get("status")
+    progress = read_progress(task["payload"]["progress_file"])
+    result = None
+    if status in FINAL_STATES:
+        result = _read_result(task["payload"]["result_file"])
+        if result is None:
+            err = (state.get("error") or "").strip()
+            result = {"status": "failed", "ok": False,
+                      "error": (err or "Go 侧判定失败，但没有写 result.json")[:500],
+                      "results": [], "needs_manual": False}
+        if status == "cancelled":
+            result["status"] = "cancelled"
+            result["ok"] = False
+        elif status == "failed" and result.get("status") == "done":
+            result["status"] = "failed"
+            result["ok"] = False
+            result.setdefault("error", state.get("error") or "Go 侧判定失败")
+        result["go_job_id"] = task["go_id"]
+    return {"status": status, "progress": progress, "result": result,
+            "error": (state.get("error") or "")[:500]}
+
+
+def cancel_job(task):
+    """请求取消；任务已结束会抛 GoServiceError，这里吞掉并返回 False。"""
+    try:
+        task["service"].cancel(task["go_id"])
+        return True
+    except GoServiceError:
+        return False
+
+
+def run_via_go(job, projects_dir, work_root, on_progress=None,
+               poll=0.5, dry_run=False, service=None, timeout_sec=DEFAULT_TIMEOUT):
+    """同步版（保留给脚本/测试用）：提交并等到终态，返回 result。"""
+    task = submit_job(job, projects_dir, work_root, service=service,
+                      dry_run=dry_run, timeout_sec=timeout_sec)
+    last = None
     deadline = time.time() + timeout_sec + 60
     while True:
-        job_state = svc.get(go_id)
-        st = job_state.get("status")
-        if on_state:
-            on_state(st)
-        prog = read_progress(payload["progress_file"])
-        if prog and prog != last_line and on_progress:
-            last_line = prog
-            on_progress(prog)
-        if st in FINAL_STATES:
-            break
+        info = poll_job(task)
+        if info["progress"] and info["progress"] != last and on_progress:
+            last = info["progress"]
+            on_progress(info["progress"])
+        if info["status"] in FINAL_STATES:
+            return info["result"]
         if job._cancel.is_set():
-            try:
-                svc.cancel(go_id)
-            except GoServiceError:
-                pass
+            cancel_job(task)
         if time.time() > deadline:
-            raise TimeoutError("Go 任务 %s 超时未完成" % go_id)
+            raise TimeoutError("Go 任务 %s 超时未完成" % task["go_id"])
         time.sleep(poll)
-
-    result = None
-    try:
-        with open(payload["result_file"], "r", encoding="utf-8") as f:
-            result = json.load(f)
-    except Exception:  # noqa: BLE001
-        result = None
-
-    if result is None:
-        # 进程崩了/没写结果：用 Go 侧的状态兜底，别丢错误信息
-        err = (job_state.get("error") or "").strip()
-        result = {"status": "failed", "ok": False,
-                  "error": (err or "Go 侧判定失败，但没有写 result.json")[:500],
-                  "results": [], "needs_manual": False}
-
-    if st == "cancelled":
-        result["status"] = "cancelled"
-        result["ok"] = False
-    elif st == "failed" and result.get("status") == "done":
-        # Go 判定失败但脚本说完成：以进程状态为准（超时被切等情况）
-        result["status"] = "failed"
-        result["ok"] = False
-        result.setdefault("error", job_state.get("error") or "Go 侧判定失败")
-    result["go_job_id"] = go_id
-    return result

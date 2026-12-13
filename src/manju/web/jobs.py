@@ -22,6 +22,7 @@ from pathlib import Path
 
 from ..core import atomic
 from ..core.orchestrator import Orchestrator
+from . import goexec
 from ..core.runtime import runtime
 
 # 优先级：数字越大越优先
@@ -121,7 +122,8 @@ class Job:
 
 
 class JobManager:
-    def __init__(self, projects_dir, max_concurrent=None, backend=None):
+    def __init__(self, projects_dir, max_concurrent=None, backend=None,
+                 go_service=None):
         self.projects_dir = Path(projects_dir)
         self.jobs = {}
         self._queue = []            # 等待执行的 job id（优先级排序）
@@ -134,6 +136,8 @@ class JobManager:
         # 选 go 之后，并发/超时/取消/重启恢复都由 Go 负责，Python 只轮询结果。
         self.backend = (backend or os.environ.get("MANJU_JOB_BACKEND") or "local").lower()
         self.go_work_root = self.projects_dir / "_go_work"
+        self._go_tasks = {}          # job_id → goexec 任务句柄（异步后端用）
+        self.go_service = go_service
         # 跨进程同步的持久化层（CLI 也可能读任务列表）
         try:
             from ..core.store import JsonStore
@@ -203,6 +207,18 @@ class JobManager:
 
     # ---------------- 调度 ----------------
     def _start_dispatchers(self):
+        """按后端起线程：local 起 N 个执行线程；go 起「提交 + 监控」各一个。
+
+        为什么 go 后端不需要 N 个线程：
+            并发由 Go 的 worker 数决定，Python 侧只做「提交」和「收尾」，
+            提交是毫秒级 HTTP 调用，一个线程足够；收尾由监控线程统一做。
+        """
+        if self.backend == "go":
+            threading.Thread(target=self._submit_loop, name="job-go-submit",
+                             daemon=True).start()
+            threading.Thread(target=self._monitor_loop, name="job-go-monitor",
+                             daemon=True).start()
+            return
         for i in range(self.max_concurrent):
             t = threading.Thread(target=self._dispatch_loop,
                                  name=f"job-disp-{i}", daemon=True)
@@ -217,6 +233,7 @@ class JobManager:
             ))
 
     def _dispatch_loop(self):
+        """local 后端：每个线程串行取任务执行。"""
         while True:
             with self._cond:
                 while not self._queue:
@@ -237,6 +254,90 @@ class JobManager:
                     self._running_ids.remove(job_id)
             self._refresh_positions()
             self._save()
+
+    def _submit_loop(self):
+        """go 后端：把队列里的任务提交给 Go，提交完立刻取下一个（不阻塞）。"""
+        while True:
+            with self._cond:
+                while not self._queue:
+                    self._cond.wait()
+                self._sort_queue()
+                job_id = self._queue.pop(0)
+            self._refresh_positions()
+
+            job = self.jobs.get(job_id)
+            if job is None or job.status != "queued":
+                self._save()
+                continue
+            if job._cancel.is_set():
+                job.status = "cancelled"
+                self._finish_job(job)
+                continue
+
+            job.status = "running"
+            job.started_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+            job.started_ts = time.time()
+            try:
+                runtime.job_started(job.id, project=job.project,
+                                    stages=job.stages or [],
+                                    chapters=job.chapters)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[jobs] runtime 登记失败：{exc!r}")
+            self._save()
+
+            try:
+                task = goexec.submit_job(job, self.projects_dir,
+                                         self.go_work_root,
+                                         service=self.go_service)
+            except Exception as exc:  # noqa: BLE001
+                job.status = "failed"
+                job.error = f"提交 Go 服务失败：{exc}"[:500]
+                print(f"[jobs] {job.id} 提交失败：{exc!r}")
+                self._finish_job(job)
+                continue
+
+            with self._cond:
+                self._go_tasks[job.id] = task
+            print(f"[jobs] {job.id} 已提交 Go（go_id={task['go_id']}）")
+
+    def _monitor_loop(self):
+        """go 后端：单个线程轮询所有在跑任务，负责进度回传、取消转发、收尾。"""
+        while True:
+            with self._cond:
+                tasks = list(self._go_tasks.items())
+            for job_id, task in tasks:
+                job = self.jobs.get(job_id)
+                if job is None:
+                    with self._cond:
+                        self._go_tasks.pop(job_id, None)
+                    continue
+                if job._cancel.is_set():
+                    goexec.cancel_job(task)
+                try:
+                    info = goexec.poll_job(task)
+                except Exception as exc:  # noqa: BLE001
+                    # Go 服务短暂不可用不该把任务判死；下一轮再试
+                    print(f"[jobs] 轮询 {job_id} 失败（稍后重试）：{exc!r}")
+                    continue
+
+                prog = info.get("progress")
+                if prog:
+                    job.stage = prog.get("stage") or job.stage
+                    job.progress = {"done": int(prog.get("done") or 0),
+                                    "total": int(prog.get("total") or job.progress.get("total") or 0)}
+                    try:
+                        runtime.job_stage(job.id, job.stage,
+                                          job.progress["done"], job.progress["total"])
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self._save()
+
+                if info["status"] in goexec.FINAL_STATES:
+                    self._apply_result(job, info.get("result"))
+                    with self._cond:
+                        self._go_tasks.pop(job_id, None)
+                    self._finish_job(job)
+            time.sleep(0.5)
 
     def _refresh_positions(self):
         with self._lock:
@@ -263,19 +364,22 @@ class JobManager:
         return job
 
     def _execute(self, job):
-        """执行一个任务：按后端分派到本地线程或 Go 服务。"""
+        """local 后端执行一个任务。
+
+        go 后端不走这里：提交在 _submit_loop，收尾在 _monitor_loop ——
+        这样 Python 侧不会为了等一个任务而占住线程。
+        """
+        if self.backend == "go":
+            raise RuntimeError("backend=go 时不应调用 _execute（应走提交/监控线程）")
         job.status = "running"
         job.started_at = time.strftime("%Y-%m-%dT%H:%M:%S")
         job.started_ts = time.time()
-
-        # 登记到全局注册表（供回滚判断等使用）
         try:
             runtime.job_started(job.id, project=job.project,
                                 stages=job.stages or [],
                                 chapters=job.chapters)
         except Exception as exc:  # noqa: BLE001
             print(f"[jobs] runtime 登记失败：{exc!r}")
-
         self._save()
 
         n_ch = len(job.chapters)
@@ -284,45 +388,17 @@ class JobManager:
         job.progress = {"done": 0, "total": n_ch * n_st}
 
         try:
-            if self.backend == "go":
-                res = self._run_go(job, n_ch, n_st)
-            else:
-                res = self._run_local(job, n_ch, n_st)
+            res = self._run_local(job, n_ch, n_st)
             self._apply_result(job, res)
-
-            # 进度追踪器收尾
-            try:
-                from ..core.progress import tracker as _pt
-                _pt.finish_job(job.id,
-                               ok=(job.status == "done"),
-                               error=job.error)
-            except Exception:  # noqa: BLE001
-                pass
-
-            # 任务失败 / 待人工 → 告警（飞书通道与冷却由 core/alerting 决定）
-            try:
-                if job.status in ("failed", "pending"):
-                    from ..core.alerting import job_alert
-                    job_alert(job.id, job.project, job.status,
-                              job.error or ("等待人工处理" if job.status == "pending" else ""))
-            except Exception as exc:  # noqa: BLE001
-                print(f"[jobs] 告警发送失败（不影响任务状态）：{exc!r}")
-
         except Exception as exc:  # noqa: BLE001
             job.status = "failed"
             job.error = str(exc)[:500]
             print(f"[jobs] {job.id} 失败：{traceback.format_exc()[-800:]}")
         finally:
-            job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
-            job.finished_ts = time.time()
-            try:
-                runtime.job_finished(job.id)
-            except Exception:  # noqa: BLE001
-                pass
-            self._save()
+            self._finish_job(job)
 
     def _run_local(self, job, n_ch, n_st):
-        """原路径：本进程线程里跑 Orchestrator（保留，方便对比与回退）。"""
+        """本进程线程里跑 Orchestrator（保留，方便对比与回退）。"""
         all_ok = True
         needs_manual = False
         error = ""
@@ -341,11 +417,9 @@ class JobManager:
                 cancel_event=job._cancel,
                 on_stage=self._make_progress_cb(job, idx, n_ch, n_st),
             )
-            # 把限速器注入编排器（如果有）
             if self.limiter is not None:
                 orc.limiter = self.limiter
 
-            # 绑定进度追踪器
             try:
                 orc.bind_job(job.id)
                 from ..core.progress import tracker as _pt
@@ -357,7 +431,6 @@ class JobManager:
                 res = orc.run(stages=job.stages)
             except Exception as exc:  # noqa: BLE001
                 # 熔断触发：说明账号欠费/服务挂了，继续跑下一集只会继续失败。
-                # 直接中止整个任务，并把原因写清楚给人看。
                 from ..core.circuit import CircuitOpen as _CO
                 if isinstance(exc, _CO):
                     error = str(exc)[:500]
@@ -384,7 +457,6 @@ class JobManager:
                 all_ok = False
                 if getattr(res, "needs_manual", False):
                     needs_manual = True
-
             self._save()
 
         if job._cancel.is_set():
@@ -399,27 +471,25 @@ class JobManager:
         return {"status": status, "results": results, "error": error,
                 "needs_manual": needs_manual}
 
-    def _run_go(self, job, n_ch, n_st):
-        """Go 路径：提交给 go-service，轮询进度，收 result.json。
-
-        并发不再由本进程控制 —— 本进程只在 Go 返回 Running 时更新进度；
-        多 worker、超时、取消、重启恢复都在 Go 侧。
-        """
-        from .goexec import run_via_go
-
-        def on_progress(prog):
-            job.stage = prog.get("stage") or job.stage
-            job.progress = {"done": int(prog.get("done") or 0),
-                            "total": int(prog.get("total") or n_ch * n_st)}
+    def _make_progress_cb(self, job, idx, n_ch, n_st):
+        """local 后端的阶段进度回调：更新 job.stage/progress 并落盘。"""
+        def cb(stage, done, total):
+            now = time.time()
+            if job._stage_t0:
+                prev = job.stage or "?"
+                job.stage_times[prev] = round(
+                    job.stage_times.get(prev, 0) + (now - job._stage_t0), 1)
+            job._stage_t0 = now
+            job.stage = stage
+            job.progress = {"done": idx * n_st + done,
+                            "total": n_ch * n_st}
             try:
-                runtime.job_stage(job.id, job.stage,
-                                  job.progress["done"], job.progress["total"])
+                runtime.job_stage(job.id, stage,
+                                  idx * n_st + done, n_ch * n_st)
             except Exception:  # noqa: BLE001
                 pass
             self._save()
-
-        return run_via_go(job, self.projects_dir, self.go_work_root,
-                          on_progress=on_progress)
+        return cb
 
     def _apply_result(self, job, res):
         """把执行结果写回 Job —— 本地/Go 两条路径共用，避免两处口径不一致。"""
@@ -443,24 +513,27 @@ class JobManager:
             "results": results,
         }
 
-    def _make_progress_cb(self, job, idx, n_ch, n_st):
-        def cb(stage, done, total):
-            now = time.time()
-            if job._stage_t0:
-                prev = job.stage or "?"
-                job.stage_times[prev] = round(
-                    job.stage_times.get(prev, 0) + (now - job._stage_t0), 1)
-            job._stage_t0 = now
-            job.stage = stage
-            job.progress = {"done": idx * n_st + done,
-                            "total": n_ch * n_st}
-            try:
-                runtime.job_stage(job.id, stage,
-                                  idx * n_st + done, n_ch * n_st)
-            except Exception:  # noqa: BLE001
-                pass
-            self._save()
-        return cb
+    def _finish_job(self, job):
+        """两条路径共用的收尾：进度追踪器、告警、时间戳、runtime、落盘。"""
+        try:
+            from ..core.progress import tracker as _pt
+            _pt.finish_job(job.id, ok=(job.status == "done"), error=job.error)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            if job.status in ("failed", "pending"):
+                from ..core.alerting import job_alert
+                job_alert(job.id, job.project, job.status,
+                          job.error or ("等待人工处理" if job.status == "pending" else ""))
+        except Exception as exc:  # noqa: BLE001
+            print(f"[jobs] 告警发送失败（不影响任务状态）：{exc!r}")
+        job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+        job.finished_ts = time.time()
+        try:
+            runtime.job_finished(job.id)
+        except Exception:  # noqa: BLE001
+            pass
+        self._save()
 
     # ---------------- 查询 ----------------
     def get(self, job_id):
