@@ -13,6 +13,7 @@
     - 排队位置可查询
 """
 import json
+import os
 import threading
 import time
 import traceback
@@ -120,7 +121,7 @@ class Job:
 
 
 class JobManager:
-    def __init__(self, projects_dir, max_concurrent=None):
+    def __init__(self, projects_dir, max_concurrent=None, backend=None):
         self.projects_dir = Path(projects_dir)
         self.jobs = {}
         self._queue = []            # 等待执行的 job id（优先级排序）
@@ -129,6 +130,10 @@ class JobManager:
         self._cond = threading.Condition(self._lock)
         self._jobs_file = self.projects_dir / "_jobs.json"
         self._save_lock = threading.Lock()
+        # 执行后端：local = 本进程线程跑（默认）；go = 交给 go-service 调度。
+        # 选 go 之后，并发/超时/取消/重启恢复都由 Go 负责，Python 只轮询结果。
+        self.backend = (backend or os.environ.get("MANJU_JOB_BACKEND") or "local").lower()
+        self.go_work_root = self.projects_dir / "_go_work"
         # 跨进程同步的持久化层（CLI 也可能读任务列表）
         try:
             from ..core.store import JsonStore
@@ -258,6 +263,7 @@ class JobManager:
         return job
 
     def _execute(self, job):
+        """执行一个任务：按后端分派到本地线程或 Go 服务。"""
         job.status = "running"
         job.started_at = time.strftime("%Y-%m-%dT%H:%M:%S")
         job.started_ts = time.time()
@@ -277,92 +283,12 @@ class JobManager:
                                   "bgm", "edit", "report"))
         job.progress = {"done": 0, "total": n_ch * n_st}
 
-        all_ok = True
-        needs_manual = False
-
         try:
-            for idx, ch in enumerate(job.chapters):
-                if job._cancel.is_set():
-                    break
-
-                orc = Orchestrator(
-                    job.project, ch,
-                    source_text=job.source_text,
-                    target_shots=job.target_shots,
-                    providers=dict(job.providers) if job.providers else None,
-                    project_dir=self.projects_dir / job.project,
-                    cancel_event=job._cancel,
-                    on_stage=self._make_progress_cb(job, idx, n_ch, n_st),
-                )
-                # 把限速器注入编排器（如果有）
-                if self.limiter is not None:
-                    orc.limiter = self.limiter
-
-                # 绑定进度追踪器
-                try:
-                    orc.bind_job(job.id)
-                    from ..core.progress import tracker as _pt
-                    _pt.start_job(job.id, total_items=n_ch * n_st)
-                except Exception:  # noqa: BLE001
-                    pass
-
-                try:
-                    res = orc.run(stages=job.stages)
-                except Exception as exc:  # noqa: BLE001
-                    # 熔断触发：说明账号欠费/服务挂了，继续跑下一集只会继续失败。
-                    # 直接中止整个任务，并把原因写清楚给人看。
-                    from ..core.circuit import CircuitOpen as _CO
-                    if isinstance(exc, _CO):
-                        job.error = str(exc)[:500]
-                        job.status = "failed"
-                        all_ok = False
-                        print(f"[jobs] ⚠️ {exc}，中止整个任务")
-                        break
-                    job.error = f"第{ch}集：{exc}"
-                    print(f"[jobs] 第{ch}集失败：{traceback.format_exc()[-600:]}")
-                    all_ok = False
-                    continue
-
-                one = {
-                    "chapter": ch,
-                    "ok": bool(res.ok),
-                    "video": str(res.video) if res.video else None,
-                    "report": str(res.report) if res.report else None,
-                    "cost": (res.ledger.summary() if res.ledger else {}),
-                    "counts": res.summary().get("counts", {}),
-                    "todos": len(res.todos),
-                    "errors": res.errors[:3],
-                }
-                job.results.append(one)
-                if not res.ok:
-                    all_ok = False
-                    if getattr(res, "needs_manual", False):
-                        needs_manual = True
-
-                self._save()
-
-            if job._cancel.is_set():
-                job.status = "cancelled"
-            elif all_ok:
-                job.status = "done"
-            elif needs_manual and all(
-                    (r.get("ok") or not r.get("errors")) for r in job.results):
-                job.status = "pending"
+            if self.backend == "go":
+                res = self._run_go(job, n_ch, n_st)
             else:
-                job.status = "failed"
-
-            total_cost = 0
-            for r in job.results:
-                try:
-                    total_cost += float(
-                        (r.get("cost") or {}).get("total_min_yuan") or 0)
-                except (TypeError, ValueError):
-                    pass
-            job.result = {
-                "chapters": len(job.results),
-                "cost_total": f"{total_cost:.4f}",
-                "results": job.results,
-            }
+                res = self._run_local(job, n_ch, n_st)
+            self._apply_result(job, res)
 
             # 进度追踪器收尾
             try:
@@ -394,6 +320,128 @@ class JobManager:
             except Exception:  # noqa: BLE001
                 pass
             self._save()
+
+    def _run_local(self, job, n_ch, n_st):
+        """原路径：本进程线程里跑 Orchestrator（保留，方便对比与回退）。"""
+        all_ok = True
+        needs_manual = False
+        error = ""
+        results = []
+
+        for idx, ch in enumerate(job.chapters):
+            if job._cancel.is_set():
+                break
+
+            orc = Orchestrator(
+                job.project, ch,
+                source_text=job.source_text,
+                target_shots=job.target_shots,
+                providers=dict(job.providers) if job.providers else None,
+                project_dir=self.projects_dir / job.project,
+                cancel_event=job._cancel,
+                on_stage=self._make_progress_cb(job, idx, n_ch, n_st),
+            )
+            # 把限速器注入编排器（如果有）
+            if self.limiter is not None:
+                orc.limiter = self.limiter
+
+            # 绑定进度追踪器
+            try:
+                orc.bind_job(job.id)
+                from ..core.progress import tracker as _pt
+                _pt.start_job(job.id, total_items=n_ch * n_st)
+            except Exception:  # noqa: BLE001
+                pass
+
+            try:
+                res = orc.run(stages=job.stages)
+            except Exception as exc:  # noqa: BLE001
+                # 熔断触发：说明账号欠费/服务挂了，继续跑下一集只会继续失败。
+                # 直接中止整个任务，并把原因写清楚给人看。
+                from ..core.circuit import CircuitOpen as _CO
+                if isinstance(exc, _CO):
+                    error = str(exc)[:500]
+                    all_ok = False
+                    print(f"[jobs] ⚠️ {exc}，中止整个任务")
+                    break
+                error = f"第{ch}集：{exc}"
+                print(f"[jobs] 第{ch}集失败：{traceback.format_exc()[-600:]}")
+                all_ok = False
+                continue
+
+            one = {
+                "chapter": ch,
+                "ok": bool(res.ok),
+                "video": str(res.video) if res.video else None,
+                "report": str(res.report) if res.report else None,
+                "cost": (res.ledger.summary() if res.ledger else {}),
+                "counts": res.summary().get("counts", {}),
+                "todos": len(res.todos),
+                "errors": res.errors[:3],
+            }
+            results.append(one)
+            if not res.ok:
+                all_ok = False
+                if getattr(res, "needs_manual", False):
+                    needs_manual = True
+
+            self._save()
+
+        if job._cancel.is_set():
+            status = "cancelled"
+        elif all_ok:
+            status = "done"
+        elif needs_manual and all(
+                (r.get("ok") or not r.get("errors")) for r in results):
+            status = "pending"
+        else:
+            status = "failed"
+        return {"status": status, "results": results, "error": error,
+                "needs_manual": needs_manual}
+
+    def _run_go(self, job, n_ch, n_st):
+        """Go 路径：提交给 go-service，轮询进度，收 result.json。
+
+        并发不再由本进程控制 —— 本进程只在 Go 返回 Running 时更新进度；
+        多 worker、超时、取消、重启恢复都在 Go 侧。
+        """
+        from .goexec import run_via_go
+
+        def on_progress(prog):
+            job.stage = prog.get("stage") or job.stage
+            job.progress = {"done": int(prog.get("done") or 0),
+                            "total": int(prog.get("total") or n_ch * n_st)}
+            try:
+                runtime.job_stage(job.id, job.stage,
+                                  job.progress["done"], job.progress["total"])
+            except Exception:  # noqa: BLE001
+                pass
+            self._save()
+
+        return run_via_go(job, self.projects_dir, self.go_work_root,
+                          on_progress=on_progress)
+
+    def _apply_result(self, job, res):
+        """把执行结果写回 Job —— 本地/Go 两条路径共用，避免两处口径不一致。"""
+        res = res or {}
+        results = list(res.get("results") or [])
+        job.results = results
+        if res.get("error"):
+            job.error = str(res["error"])[:500]
+        status = str(res.get("status") or "failed")
+        job.status = status if status in ("done", "failed", "pending", "cancelled") else "failed"
+
+        total_cost = 0
+        for r in results:
+            try:
+                total_cost += float((r.get("cost") or {}).get("total_min_yuan") or 0)
+            except (TypeError, ValueError):
+                pass
+        job.result = {
+            "chapters": len(results),
+            "cost_total": f"{total_cost:.4f}",
+            "results": results,
+        }
 
     def _make_progress_cb(self, job, idx, n_ch, n_st):
         def cb(stage, done, total):

@@ -143,7 +143,51 @@ tools/ops/混血演示.py          端到端演示脚本
 
 ---
 
-## 七、和原仓库的关系
+## 七、Python 侧接入（2026-12-13 加）
+
+**目标**：让 `JobManager` 不再自己开线程跑任务，把并发/超时/取消/重启恢复交给 Go。
+
+```
+JobManager(backend="go")         # 或环境变量 MANJU_JOB_BACKEND=go
+   │  submit() → 本地队列（保留优先级/排队位置语义）
+   ▼
+_execute() → _run_go()
+   │  写 payload.json（项目/集数/阶段/providers/进度与结果文件路径）
+   ▼
+Go 服务 POST /jobs（idem_key = job.id，不会重复跑）
+   │  worker 起子进程：python -m manju.core.jobcmd --payload payload.json
+   ▼
+jobcmd 跑完写 result.json（status/results/error）
+   │  Python 轮询 /jobs/{id} 拿状态、读 progress.jsonl 更新进度
+   ▼
+job.status / job.progress / job.result 与本地执行完全一致
+```
+
+**新增文件**：
+
+```
+src/manju/core/jobcmd.py    单任务执行入口（payload → progress.jsonl → result.json）
+src/manju/web/goexec.py     提交/轮询/取消/结果回收（与 jobs.py 解耦）
+tests/test_go_backend.py    7 个单测（payload/进度/取消/失败兜底/dry-run）
+tools/ops/Go并发演示.py      端到端演示（dry_run，不需要模型 key）
+```
+
+**实测**（Go `-workers 2`，Python `max_concurrent=4`，4 个任务 dry-run）：
+
+```
+后端: go | Python 侧并发位: 4
+4 个任务全部 done，进度 3/3，总耗时 1.5 秒
+```
+
+**为什么 Python 还要留并发位**：本地派发线程负责「取任务 → 提交 → 等结果」，
+真正的执行并发由 Go 的 worker 数决定。想彻底去掉这一层，需要把 JobManager 改成
+「提交即返回」的异步模型 —— 下一步再说，现在的改动已经让「并发上限」只有一处配置。
+
+**回退**：`backend="local"`（默认）或环境变量 `MANJU_JOB_BACKEND=local`，行为与原来一致。
+
+---
+
+## 八、和原仓库的关系
 
 ```
 D:\deepseek文件区\manju        正在用的版本，一行没改
