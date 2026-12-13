@@ -76,6 +76,7 @@ def _run_real(payload, progress_file):
 
     for idx, ch in enumerate(chapters):
         def on_stage(stage, done, total, _idx=idx):
+            """编排器回调：把「第几镜、处于哪个阶段」换算成全局进度写盘。"""
             _write_progress(progress_file, stage, _idx * n_st + done, n_ch * n_st)
 
         orc = Orchestrator(
@@ -130,6 +131,7 @@ def _run_real(payload, progress_file):
 
 
 def main(argv=None):
+    """读 payload → 执行（真跑或 dry_run）→ 原子写 result.json；返回进程退出码。"""
     ap = argparse.ArgumentParser(description="单任务执行入口（供 Go 服务调度）")
     ap.add_argument("--payload", required=True, help="payload.json 路径")
     args = ap.parse_args(argv)

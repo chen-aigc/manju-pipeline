@@ -60,6 +60,7 @@ class VectorMemory:
     """
 
     def __init__(self, base_dir, embedder=None, db_name=DEFAULT_DB):
+        """base_dir 存 SQLite；embedder 缺省时检索直接返回空（不报错）。"""
         self.base = Path(base_dir)
         self.base.mkdir(parents=True, exist_ok=True)
         self.db_path = self.base / db_name
@@ -72,6 +73,7 @@ class VectorMemory:
 
     # ---------------- 建表 ----------------
     def _init_db(self):
+        """建表：向量存 JSON 文本（几万条规模下够用，也方便人工排查）。"""
         with sqlite3.connect(str(self.db_path)) as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS items (
@@ -223,6 +225,7 @@ class VectorMemory:
             return [dict(r) for r in cur.fetchall()]
 
     def stats(self):
+        """记忆条数（总数 + 按 kind 分组）。"""
         with sqlite3.connect(str(self.db_path)) as conn:
             n = conn.execute("SELECT COUNT(*) FROM items").fetchone()[0]
             k = conn.execute(
@@ -230,6 +233,7 @@ class VectorMemory:
         return {"total": int(n), "by_kind": dict(k)}
 
     def clear(self):
+        """清空记忆（测试/重跑用；不动表结构）。"""
         with sqlite3.connect(str(self.db_path)) as conn:
             conn.execute("DELETE FROM items")
             conn.commit()
@@ -330,6 +334,7 @@ class VectorMemory:
 
     # ---------------- 内部 ----------------
     def _load_rows(self, kinds=None):
+        """numpy 兜底路径用：把匹配 kind 的行连同向量一次读进内存。"""
         sql = "SELECT text, kind, shot, vector FROM items"
         args = []
         if kinds:

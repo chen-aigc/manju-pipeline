@@ -70,6 +70,7 @@ class PackBuilder:
     """构建素材包。"""
 
     def __init__(self, chapter_dir: Path, project: str, chapter: int):
+        """定位章节目录；产物目录按优先级探测（images_v2 > images > images_new）。"""
         self.chapter_dir = Path(chapter_dir)
         self.project = project
         self.chapter = int(chapter)
@@ -376,6 +377,7 @@ class PackBuilder:
 
     @staticmethod
     def _srt_time(sec: float) -> str:
+        """秒 → SRT 时间码（HH:MM:SS,mmm）；毫秒四舍五入，避免 59.999 进位错。"""
         h = int(sec // 3600)
         m = int((sec % 3600) // 60)
         s = int(sec % 60)
@@ -443,6 +445,7 @@ class PackBuilder:
             dest / "timeline.csv", "\n".join(rows), encoding="utf-8-sig")
 
     def _write_readme(self) -> None:
+        """写「说明.md」：给外部剪辑看的操作指南（目录含义、时间轴、注意事项）。"""
         total = sum(s.duration for s in self.shots)
         n_vid = len([s for s in self.shots if s.video])
 

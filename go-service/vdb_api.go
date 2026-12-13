@@ -11,6 +11,7 @@ import (
 //   Python  算 embedding → 归一化 → 调 vdb.exe 建 .vdb → 调 /vdb/reload
 //   Go      常驻内存索引，POST /vdb/search 直接返回 top-k（不读盘、不起进程）
 
+// requireVDB 统一处理「索引未加载」：返回 503 并告诉调用方怎么加载。
 func (s *Server) requireVDB(w http.ResponseWriter) bool {
 	if s.vdb == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{

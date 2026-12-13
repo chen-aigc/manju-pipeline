@@ -44,6 +44,7 @@ class GoService:
 
     # ---------- 内部 ----------
     def _request(self, method, path, payload=None, extra_headers=None):
+        """发一次 HTTP 请求并把错误统一成 GoServiceError（调用方只管业务）。"""
         url = self.base_url + path
         data = None
         headers = {"Accept": "application/json"}

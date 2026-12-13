@@ -33,10 +33,12 @@ type Metrics struct {
 	RequestDurMicros atomic.Int64
 }
 
+// NewMetrics 初始化计数器（启动时间用于算 uptime）。
 func NewMetrics() *Metrics {
 	return &Metrics{StartUnix: time.Now().Unix()}
 }
 
+// snapshot 把计数器 + 队列状态 + 向量库信息拍成一份快照（/metrics 的返回体）。
 func (m *Metrics) snapshot(srv *Server) map[string]any {
 	queued, running := srv.store.Counts()
 	reqs := m.RequestsTotal.Load()
@@ -72,6 +74,7 @@ type ctxKey string
 
 const traceKey ctxKey = "trace_id"
 
+// traceIDFrom 沿用调用方传来的 trace（Python 用 job.id），没有就生成时间戳。
 func traceIDFrom(r *http.Request) string {
 	if v := r.Header.Get("X-Trace-Id"); v != "" {
 		return v
@@ -113,6 +116,7 @@ type statusRecorder struct {
 	status int
 }
 
+// WriteHeader 记录响应码（默认 200），不改写响应内容。
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)

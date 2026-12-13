@@ -364,6 +364,7 @@ bool write_reorganized(const std::string& out_path, const Index& idx,
     return true;
 }
 
+// cmd_add：在已有索引上追加向量（复用质心，不重训 k-means）。
 bool cmd_add(const std::string& idx_path, const std::string& vec_path,
              const std::string& ids_csv, const std::string& out_path) {
     Index idx;
@@ -423,6 +424,7 @@ bool cmd_add(const std::string& idx_path, const std::string& vec_path,
     return write_reorganized(out_path, idx, bucket, ids, vectors);
 }
 
+// cmd_del：按 id 删除向量（过滤后重写；空桶查询时自然跳过）。
 bool cmd_del(const std::string& idx_path, const std::string& ids_csv,
              const std::string& out_path) {
     Index idx;

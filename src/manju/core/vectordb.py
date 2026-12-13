@@ -76,6 +76,7 @@ class VectorIndex:
     """一个可落盘的 IVF-Flat 向量索引（自带 numpy 精确兜底）。"""
 
     def __init__(self, dim, ids=None, vectors=None, path=None, meta=None):
+        """构造索引对象：vectors 在内存里时是 numpy 引擎，只有文件时是 native 引擎。"""
         self.dim = int(dim)
         self.k = 0
         self.ids = np.asarray(ids, dtype=np.int64) if ids is not None else np.array([], dtype=np.int64)
@@ -146,6 +147,7 @@ class VectorIndex:
 
     @classmethod
     def load(cls, path):
+        """从 .vdb（原生索引）或 .npz（numpy 引擎）加载；.vdb 只读头部，向量留在磁盘。"""
         path = Path(path)
         if path.suffix == ".npz":
             data = np.load(path)
@@ -194,6 +196,7 @@ class VectorIndex:
         return [self._search_numpy(q, topk) for q in mat]
 
     def _search_native(self, mat, topk, nprobe, timing=None):
+        """调 vdb.exe 批量检索；返回每条的 [(id, score)]，工具不可用返回 None。"""
         exe = find_binary()
         if exe is None:
             self.engine = "numpy"
@@ -223,6 +226,7 @@ class VectorIndex:
         return out
 
     def _search_numpy(self, q, topk):
+        """numpy 全量点积（精确兜底）：只在内存里有 vectors 时可用。"""
         if self.vectors is None:
             raise RuntimeError("numpy 引擎缺少 vectors（原生索引需要 vdb.exe 才能搜）")
         scores = self.vectors @ q
@@ -233,6 +237,7 @@ class VectorIndex:
 
     # ---------- 运维 ----------
     def stats(self):
+        """索引规模：原生读文件头，numpy 用内存数组；都返回 {engine, n, dim}(+k)。"""
         if self.engine == "native" and self.path and self.path.suffix == ".vdb":
             exe = find_binary()
             if exe:
@@ -286,6 +291,7 @@ class VectorIndex:
             return json.loads(resp.read().decode("utf-8"))
     # ---------- 增量维护（add / delete）----------
     def _run_update(self, args):
+        """执行 vdb add/del 子命令，解析最后一行 JSON（n/k）。"""
         exe = find_binary()
         if exe is None:
             raise RuntimeError("增量维护需要 native/bin/vdb.exe")

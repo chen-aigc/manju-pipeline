@@ -62,6 +62,7 @@ def read_progress(progress_file):
 
 
 def _read_result(path):
+    """读 jobcmd 写的 result.json；不存在/损坏返回 None（由调用方用 Go 状态兜底）。"""
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)

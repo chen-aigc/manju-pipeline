@@ -41,6 +41,7 @@ type VDB struct {
 	path      string
 }
 
+// dotF32 余弦相似度的核心（向量已归一化）：-O2 下编译器自动向量化。
 func dotF32(a, b []float32) float32 {
 	var s float32
 	for i := range a {
