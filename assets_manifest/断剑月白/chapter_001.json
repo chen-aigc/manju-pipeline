@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "root": "projects\\断剑月白\\chapter_001",
+  "created": "2026-12-13T19:02:36",
+  "files": [
+    {
+      "path": "script.json",
+      "size": 40872,
+      "hash": "5c6b75333e58f72b"
+    },
+    {
+      "path": "script_优化版.json",
+      "size": 39107,
+      "hash": "2839fa38091a7011"
+    },
+    {
+      "path": "script_优化版2.json",
+      "size": 38187,
+      "hash": "b902d93a4e4b8567"
+    },
+    {
+      "path": "script_旧.json",
+      "size": 29859,
+      "hash": "47dcdbb37d29b875"
+    },
+    {
+      "path": "story_state.json",
+      "size": 13508,
+      "hash": "54a8b6567e49f172"
+    },
+    {
+      "path": "剧本改动说明.md",
+      "size": 7142,
+      "hash": "5306266a08afa7e9"
+    },
+    {
+      "path": "剧本改动说明2.md",
+      "size": 8902,
+      "hash": "4aafa23e77eadaa9"
+    },
+    {
+      "path": "素材包_断剑月白_第01集/04_字幕/字幕.srt",
+      "size": 2207,
+      "hash": "f69b0dc9c014f48b"
+    },
+    {
+      "path": "素材包_断剑月白_第01集/04_字幕/字幕_纯台词.srt",
+      "size": 989,
+      "hash": "6e5a21a971b5dbba"
+    },
+    {
+      "path": "素材包_断剑月白_第01集/05_时间轴/manifest.json",
+      "size": 15472,
+      "hash": "b0fa63327cfc1b70"
+    },
+    {
+      "path": "素材包_断剑月白_第01集/05_时间轴/timeline.csv",
+      "size": 2594,
+      "hash": "56abbcf096597425"
+    },
+    {
+      "path": "素材包_断剑月白_第01集/05_时间轴/重复报告.json",
+      "size": 112,
+      "hash": "5a176e53c26596c7"
+    },
+    {
+      "path": "素材包_断剑月白_第01集/checklist.txt",
+      "size": 1348,
+      "hash": "677b25ad89be026c"
+    },
+    {
+      "path": "素材包_断剑月白_第01集/说明.md",
+      "size": 2259,
+      "hash": "1cbbc02c22abbcbc"
+    }
+  ],
+  "total_bytes": 202558,
+  "files_by_hash": {
+    "5c6b75333e58f72b": [
+      "script.json"
+    ],
+    "2839fa38091a7011": [
+      "script_优化版.json"
+    ],
+    "b902d93a4e4b8567": [
+      "script_优化版2.json"
+    ],
+    "47dcdbb37d29b875": [
+      "script_旧.json"
+    ],
+    "54a8b6567e49f172": [
+      "story_state.json"
+    ],
+    "5306266a08afa7e9": [
+      "剧本改动说明.md"
+    ],
+    "4aafa23e77eadaa9": [
+      "剧本改动说明2.md"
+    ],
+    "f69b0dc9c014f48b": [
+      "素材包_断剑月白_第01集/04_字幕/字幕.srt"
+    ],
+    "6e5a21a971b5dbba": [
+      "素材包_断剑月白_第01集/04_字幕/字幕_纯台词.srt"
+    ],
+    "b0fa63327cfc1b70": [
+      "素材包_断剑月白_第01集/05_时间轴/manifest.json"
+    ],
+    "56abbcf096597425": [
+      "素材包_断剑月白_第01集/05_时间轴/timeline.csv"
+    ],
+    "5a176e53c26596c7": [
+      "素材包_断剑月白_第01集/05_时间轴/重复报告.json"
+    ],
+    "677b25ad89be026c": [
+      "素材包_断剑月白_第01集/checklist.txt"
+    ],
+    "1cbbc02c22abbcbc": [
+      "素材包_断剑月白_第01集/说明.md"
+    ]
+  }
+}
