@@ -105,10 +105,15 @@ class VectorIndex:
             idx_path = tmpdir / "index.vdb"
             write_vectors(vec_path, mat)
             kk = max(1, min(int(k), n))
-            proc = subprocess.run([str(exe), "build", "--vectors", str(vec_path),
-                                   "--index", str(idx_path), "--k", str(kk),
-                                   "--iters", str(int(iters))],
-                                  capture_output=True)
+            args = [str(exe), "build", "--vectors", str(vec_path),
+                    "--index", str(idx_path), "--k", str(kk),
+                    "--iters", str(int(iters))]
+            # ids 不是 0..n-1 时必须显式传：否则检索返回的位置下标对不上业务 id
+            if not (len(ids) == n and int(ids[0]) == 0 and int(ids[-1]) == n - 1):
+                ids_path = tmpdir / "ids.txt"
+                ids_path.write_text("\n".join(str(int(i)) for i in ids), encoding="utf-8")
+                args += ["--ids", str(ids_path)]
+            proc = subprocess.run(args, capture_output=True)
             if proc.returncode != 0:
                 obj.engine = "numpy"
                 return obj

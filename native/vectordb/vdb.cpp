@@ -196,7 +196,7 @@ uint32_t assign_one(const float* x, const std::vector<float>& centroids, uint32_
 }
 
 bool cmd_build(const std::string& vec_path, const std::string& idx_path,
-               uint32_t k, int iters) {
+               uint32_t k, int iters, const std::string& ids_path = "") {
     VecSet vs;
     if (!read_vec_file(vec_path, vs)) {
         std::cerr << "cannot read vectors: " << vec_path << "\n";
@@ -219,13 +219,29 @@ bool cmd_build(const std::string& vec_path, const std::string& idx_path,
     idx.offsets.assign(idx.k + 1, 0);
     for (uint32_t c = 0; c < idx.k; ++c) idx.offsets[c + 1] = idx.offsets[c] + counts[c + 1];
 
+    // 外部 id 表：Python 侧的记忆 id / 素材 id 要原样带回，不能只用 0..n-1
+    std::vector<uint32_t> ext_ids;
+    if (!ids_path.empty()) {
+        std::ifstream idf(ids_path);
+        if (!idf) {
+            std::cerr << "cannot read ids: " << ids_path << "\n";
+            return false;
+        }
+        uint64_t v = 0;
+        while (idf >> v) ext_ids.push_back(static_cast<uint32_t>(v));
+        if (ext_ids.size() != vs.n) {
+            std::cerr << "ids count mismatch: " << ext_ids.size() << " vs " << vs.n << "\n";
+            return false;
+        }
+    }
+
     idx.ids.resize(vs.n);
     idx.vectors.resize(vs.data.size());
     std::vector<uint64_t> cursor = idx.offsets;
     for (uint64_t i = 0; i < vs.n; ++i) {
         uint32_t b = bucket[i];
         uint64_t pos = cursor[b]++;
-        idx.ids[pos] = static_cast<uint32_t>(i);
+        idx.ids[pos] = ext_ids.empty() ? static_cast<uint32_t>(i) : ext_ids[i];
         std::memcpy(&idx.vectors[static_cast<size_t>(pos) * idx.dim], vs.row(i),
                     idx.dim * sizeof(float));
     }
@@ -470,7 +486,7 @@ int main(int argc, char** argv) {
         else if (a == "--nprobe") { if (i + 1 < argc) nprobe = static_cast<uint32_t>(std::atoi(argv[++i])); }
         else if (a == "--iters") { if (i + 1 < argc) iters = std::atoi(argv[++i]); }
     }
-    if (cmd == "build") return cmd_build(vec, index, k, iters) ? 0 : 1;
+    if (cmd == "build") return cmd_build(vec, index, k, iters, ids) ? 0 : 1;
     if (cmd == "search") return cmd_search(index, query, topk, nprobe) ? 0 : 1;
     if (cmd == "stats") { cmd_stats(index); return 0; }
     if (cmd == "add") {

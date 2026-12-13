@@ -226,6 +226,18 @@ Go 每条请求打一行 JSON 日志：
 
 ---
 
+## 六点九、管线里怎么启用
+
+```powershell
+# 检索走 Go
+set MANJU_VECTOR_BACKEND=go
+set MANJU_GO_TOKEN=<token>
+# 任务调度走 Go（可选，默认 local）
+set MANJU_JOB_BACKEND=go
+```
+
+细节见 `native/README.md` 的「接入业务路径」。
+
 ## 七、Python 侧接入（2026-12-13 加）
 
 **目标**：让 `JobManager` 不再自己开线程跑任务，把并发/超时/取消/重启恢复交给 Go。

@@ -184,3 +184,51 @@ idx.delete([3, 7])
 · 归一化在写入和查询前各做一次：余弦 = 点积，省掉每次开方
 ```
 
+---
+
+# 接入业务路径：语义记忆检索（2026-12-13 加）
+
+**不是 demo，是管线里真的在用**：`core/vector_mem.py` 的检索接了三档后端。
+
+```
+MANJU_VECTOR_BACKEND=numpy   默认，全量余弦（行为与以前完全一致）
+MANJU_VECTOR_BACKEND=native  用 vdb.exe 建索引 + 本地 IVF 检索
+MANJU_VECTOR_BACKEND=go      Go 服务常驻内存检索（需要 go-service 在跑）
+```
+
+实现要点：
+
+```
+· 索引按「记忆条数」缓存：条数不变零成本，新增记忆后自动重建
+· 索引 id = SQLite 里的记忆 id（build 支持 --ids 外部 id 表）
+· 任何异常（没编译 / Go 没起 / 维度不符）都静默退回 numpy，
+  检索是业务路径，不能因为加速层拖死
+```
+
+测试：`tests/test_vector_mem_accel.py`（4 个用例：默认 numpy / native 结果结构一致 /
+去重 / 原生缺失时回退）。
+
+## 怎么在管线里启用
+
+```powershell
+# 1) 先编译原生工具（建索引需要 vdb.exe）
+cd native; .\build.bat
+
+# 2) 方案 A：只加速检索（不需要 Go 服务）
+set MANJU_VECTOR_BACKEND=native
+
+# 3) 方案 B：检索走 Go（先起服务，再设后端）
+go-service\manju-service.exe -addr 127.0.0.1:8600 -workers 2 -token <token> --vdb <索引>
+set MANJU_VECTOR_BACKEND=go
+set MANJU_GO_TOKEN=<token>
+```
+
+## 任务调度也可以切到 Go（可选）
+
+```powershell
+set MANJU_JOB_BACKEND=go
+set MANJU_GO_SERVICE=http://127.0.0.1:8600
+```
+
+默认仍是 `local`：本机单跑不需要额外进程；需要「重启不丢任务 / 并发上限统一」时再切。
+

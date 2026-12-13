@@ -19,6 +19,7 @@
 """
 import json
 import math
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -63,6 +64,10 @@ class VectorMemory:
         self.base.mkdir(parents=True, exist_ok=True)
         self.db_path = self.base / db_name
         self.embedder = embedder
+        # 加速检索：native/go 时在这里缓存一个 .vdb 索引（按条数失效）
+        self._vec_index = None
+        self._vec_index_n = -1
+        self._id_map = {}
         self._init_db()
 
     # ---------------- 建表 ----------------
@@ -155,6 +160,13 @@ class VectorMemory:
         if qvec is None:
             return []
 
+        # 加速路径：Go 常驻 / 原生 IVF。失败或未开启则走下面的 numpy 全量
+        accel = self._search_accel(qvec, max(int(k) * 3, int(k)),
+                                   kinds=kinds, exclude_shots=exclude_shots,
+                                   min_sim=min_sim)
+        if accel is not None:
+            return accel[:int(k)]
+
         rows = self._load_rows(kinds)
         if not rows:
             return []
@@ -191,6 +203,10 @@ class VectorMemory:
         if vec is None:
             return False
 
+        accel = self._search_accel(vec, 1, min_sim=float(threshold))
+        if accel is not None:
+            return bool(accel)
+
         for row in self._load_rows():
             if _cosine(vec, row["vector"]) >= float(threshold):
                 return True
@@ -217,6 +233,100 @@ class VectorMemory:
         with sqlite3.connect(str(self.db_path)) as conn:
             conn.execute("DELETE FROM items")
             conn.commit()
+
+    # ---------------- 加速检索 ----------------
+    def _backend(self):
+        """检索后端：numpy（默认）/ native（vdb.exe）/ go（常驻服务）。"""
+        return (os.environ.get("MANJU_VECTOR_BACKEND") or "numpy").lower()
+
+    def _load_rows_with_id(self, kinds=None):
+        """带 id 的行（加速检索要把向量 id 映射回原文）。"""
+        sql = "SELECT id, text, kind, shot, vector FROM items"
+        args = []
+        if kinds:
+            if isinstance(kinds, str):
+                kinds = [kinds]
+            sql += f' WHERE kind IN ({",".join("?" * len(kinds))})'
+            args = list(kinds)
+        rows = []
+        with sqlite3.connect(str(self.db_path)) as conn:
+            conn.row_factory = sqlite3.Row
+            for r in conn.execute(sql, args):
+                try:
+                    vec = json.loads(r["vector"])
+                except Exception:  # noqa: BLE001
+                    continue
+                rows.append({"id": int(r["id"]), "text": r["text"],
+                             "kind": r["kind"], "shot": r["shot"],
+                             "vector": vec})
+        return rows
+
+    def _ensure_index(self):
+        """按条数缓存索引：记忆变了才重建（建索引 <1s，条数不变时零成本）。"""
+        if self._backend() == "numpy":
+            return None
+        rows = self._load_rows_with_id()
+        if not rows:
+            return None
+        if self._vec_index is not None and len(rows) == self._vec_index_n:
+            return self._vec_index
+        try:
+            import numpy as np
+
+            from .vectordb import VectorIndex
+
+            mat = np.array([r["vector"] for r in rows], dtype=np.float32)
+            k = max(1, min(int(len(rows) ** 0.5), 256))
+            idx = VectorIndex.build(mat, ids=[r["id"] for r in rows], k=k)
+            if idx.engine != "native":
+                # 没编译原生工具：加速层不可用，退回 numpy
+                return None
+            idx.save(self.base / "semantic_mem.vdb")
+            if self._backend() == "go":
+                try:
+                    idx.reload_go()
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[语义记忆] Go 不可用，改用本地原生检索：{exc}")
+            self._vec_index = idx
+            self._vec_index_n = len(rows)
+            self._id_map = {r["id"]: r for r in rows}
+            return idx
+        except Exception as exc:  # noqa: BLE001
+            print(f"[语义记忆] 建索引失败，退回 numpy：{exc}")
+            return None
+
+    def _search_accel(self, qvec, topk, kinds=None, exclude_shots=None, min_sim=0.0):
+        """返回加速检索结果；不可用/出错返回 None（调用方走 numpy）。"""
+        if self._backend() not in ("native", "go"):
+            return None
+        idx = self._ensure_index()
+        if idx is None:
+            return None
+        try:
+            if self._backend() == "go":
+                hits = idx.search_via_go([qvec], topk=topk, nprobe=idx.k)[0]
+            else:
+                hits = idx.search(qvec, topk=topk, nprobe=idx.k)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[语义记忆] 加速检索失败，退回 numpy：{exc}")
+            return None
+
+        skip = set(int(s) for s in (exclude_shots or []) if s)
+        wanted = set(kinds) if isinstance(kinds, str) else set(kinds or [])
+        out = []
+        for rid, score in hits:
+            row = self._id_map.get(int(rid))
+            if row is None:
+                continue
+            if skip and int(row["shot"]) in skip:
+                continue
+            if wanted and row["kind"] not in wanted:
+                continue
+            if score < float(min_sim):
+                continue
+            out.append({"text": row["text"], "kind": row["kind"],
+                        "shot": row["shot"], "score": round(float(score), 4)})
+        return out
 
     # ---------------- 内部 ----------------
     def _load_rows(self, kinds=None):
