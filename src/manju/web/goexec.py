@@ -86,7 +86,8 @@ def submit_job(job, projects_dir, work_root, service=None, dry_run=False,
             "-m", "manju.core.jobcmd", "--payload", str(payload_path)]
     go_id, created = svc.submit("job-%s" % job.project, argv,
                                 cwd=str(Path(work_root).resolve()),
-                                timeout_sec=timeout_sec, idem_key=job.id)
+                                timeout_sec=timeout_sec, idem_key=job.id,
+                                trace_id=job.id)
     return {"service": svc, "go_id": go_id, "payload": payload,
             "work_dir": work_dir, "created": created, "timeout_sec": timeout_sec}
 

@@ -43,7 +43,7 @@ class FakeService:
         self.cancelled = []
         self.result_writer = result_writer
 
-    def submit(self, name, argv, cwd="", timeout_sec=3600, idem_key=None):
+    def submit(self, name, argv, cwd="", timeout_sec=3600, idem_key=None, trace_id=None):
         self.submitted.append({"name": name, "argv": argv, "idem_key": idem_key,
                                "cwd": cwd, "timeout_sec": timeout_sec})
         return "go-1", True

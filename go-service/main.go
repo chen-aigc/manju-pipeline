@@ -62,6 +62,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", srv.handleHealth)
+	mux.HandleFunc("/metrics", srv.handleMetrics)
 	mux.HandleFunc("/jobs", srv.handleJobs)
 	mux.HandleFunc("/jobs/", srv.handleJob)
 	mux.HandleFunc("/vdb/stats", srv.handleVDBStats)
@@ -74,7 +75,7 @@ func main() {
 
 	httpSrv := &http.Server{
 		Addr:              *addr,
-		Handler:           srv.authMiddleware(mux),
+		Handler:           srv.observabilityMiddleware(srv.authMiddleware(mux)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	fmt.Printf("[go-service] listening on http://%s (workers=%d)\n", *addr, *workers)

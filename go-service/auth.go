@@ -15,7 +15,8 @@ import (
 //	· 用常量时间比较：避免 token 逐字节比较的时序泄露（虽然内网风险低）
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.token == "" || r.URL.Path == "/health" {
+		// /health 与 /metrics 免鉴权：探针/监控脚本不该依赖业务 token
+		if s.token == "" || r.URL.Path == "/health" || r.URL.Path == "/metrics" {
 			next.ServeHTTP(w, r)
 			return
 		}

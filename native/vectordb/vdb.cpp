@@ -28,6 +28,7 @@
 #include <limits>
 #include <numeric>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -301,15 +302,157 @@ void cmd_stats(const std::string& idx_path) {
                 static_cast<unsigned long long>(idx.n), idx.dim, idx.k, idx.nprobe);
 }
 
+
+
+struct EntryRef {
+    uint32_t bucket;
+    uint32_t id;
+    const float* vec;
+};
+
+// 按桶重新排布后写文件：用计数排序，O(n) 而不是 sort 的 O(n log n)。
+bool write_reorganized(const std::string& out_path, const Index& idx,
+                       const std::vector<uint32_t>& bucket,
+                       const std::vector<uint32_t>& ids,
+                       const std::vector<float>& vectors) {
+    Index out = idx;
+    out.n = ids.size();
+    std::vector<uint64_t> counts(idx.k + 1, 0);
+    for (uint32_t b : bucket) counts[b + 1]++;
+    out.offsets.assign(idx.k + 1, 0);
+    for (uint32_t c = 0; c < idx.k; ++c) out.offsets[c + 1] = out.offsets[c] + counts[c + 1];
+
+    out.ids.assign(out.n, 0);
+    out.vectors.assign(static_cast<size_t>(out.n) * idx.dim, 0.f);
+    std::vector<uint64_t> cursor = out.offsets;
+    for (size_t i = 0; i < ids.size(); ++i) {
+        uint64_t pos = cursor[bucket[i]]++;
+        out.ids[pos] = ids[i];
+        std::memcpy(&out.vectors[pos * idx.dim], &vectors[i * idx.dim],
+                    idx.dim * sizeof(float));
+    }
+
+    std::string tmp = out_path + ".tmp";
+    if (!write_index(tmp, out)) {
+        std::cerr << "cannot write: " << tmp << "\n";
+        return false;
+    }
+    std::remove(out_path.c_str());
+    if (std::rename(tmp.c_str(), out_path.c_str()) != 0) {
+        std::cerr << "cannot rename to: " << out_path << "\n";
+        return false;
+    }
+    // 只输出数字：路径里的反斜杠会让 JSON 非法（调用方只需要 n/k）
+    std::printf("{\"n\":%llu,\"k\":%u}\n",
+                static_cast<unsigned long long>(out.n), out.k);
+    return true;
+}
+
+bool cmd_add(const std::string& idx_path, const std::string& vec_path,
+             const std::string& ids_csv, const std::string& out_path) {
+    Index idx;
+    if (!read_index(idx_path, idx)) {
+        std::cerr << "cannot read index: " << idx_path << "\n";
+        return false;
+    }
+    VecSet add;
+    if (!read_vec_file(vec_path, add) || add.dim != idx.dim) {
+        std::cerr << "vectors dim mismatch or unreadable\n";
+        return false;
+    }
+
+    std::vector<uint32_t> bucket;
+    std::vector<uint32_t> ids;
+    std::vector<float> vectors;
+    bucket.reserve(idx.n + add.n);
+    ids.reserve(idx.n + add.n);
+    vectors.reserve((idx.n + add.n) * idx.dim);
+    for (uint32_t c = 0; c < idx.k; ++c) {
+        for (uint64_t p = idx.offsets[c]; p < idx.offsets[c + 1]; ++p) {
+            bucket.push_back(c);
+            ids.push_back(idx.ids[p]);
+            vectors.insert(vectors.end(),
+                           idx.vectors.begin() + p * idx.dim,
+                           idx.vectors.begin() + (p + 1) * idx.dim);
+        }
+    }
+
+    // 新 id：默认从「现有最大 id + 1」开始，也可以用 --ids 显式指定
+    uint32_t next_id = 0;
+    for (uint32_t v : idx.ids) next_id = std::max(next_id, v + 1);
+    std::vector<uint32_t> explicit_ids;
+    if (!ids_csv.empty()) {
+        size_t start = 0;
+        while (start < ids_csv.size()) {
+            size_t comma = ids_csv.find(',', start);
+            std::string tok = ids_csv.substr(start, comma == std::string::npos ? std::string::npos
+                                                                              : comma - start);
+            if (!tok.empty()) explicit_ids.push_back(static_cast<uint32_t>(std::stoul(tok)));
+            if (comma == std::string::npos) break;
+            start = comma + 1;
+        }
+        if (explicit_ids.size() != add.n) {
+            std::cerr << "--ids 数量与向量数不一致\n";
+            return false;
+        }
+    }
+
+    for (uint64_t i = 0; i < add.n; ++i) {
+        const float* v = add.row(i);
+        uint32_t b = assign_one(v, idx.centroids, idx.k, idx.dim);
+        bucket.push_back(b);
+        ids.push_back(explicit_ids.empty() ? next_id++ : explicit_ids[i]);
+        vectors.insert(vectors.end(), v, v + idx.dim);
+    }
+    return write_reorganized(out_path, idx, bucket, ids, vectors);
+}
+
+bool cmd_del(const std::string& idx_path, const std::string& ids_csv,
+             const std::string& out_path) {
+    Index idx;
+    if (!read_index(idx_path, idx)) {
+        std::cerr << "cannot read index: " << idx_path << "\n";
+        return false;
+    }
+    std::set<uint32_t> drop;
+    size_t start = 0;
+    while (start < ids_csv.size()) {
+        size_t comma = ids_csv.find(',', start);
+        std::string tok = ids_csv.substr(start, comma == std::string::npos ? std::string::npos
+                                                                          : comma - start);
+        if (!tok.empty()) drop.insert(static_cast<uint32_t>(std::stoul(tok)));
+        if (comma == std::string::npos) break;
+        start = comma + 1;
+    }
+    if (drop.empty()) {
+        std::cerr << "--ids 为空\n";
+        return false;
+    }
+
+    std::vector<uint32_t> bucket, ids;
+    std::vector<float> vectors;
+    for (uint32_t c = 0; c < idx.k; ++c) {
+        for (uint64_t p = idx.offsets[c]; p < idx.offsets[c + 1]; ++p) {
+            if (drop.count(idx.ids[p])) continue;
+            bucket.push_back(c);
+            ids.push_back(idx.ids[p]);
+            vectors.insert(vectors.end(),
+                           idx.vectors.begin() + p * idx.dim,
+                           idx.vectors.begin() + (p + 1) * idx.dim);
+        }
+    }
+    return write_reorganized(out_path, idx, bucket, ids, vectors);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "usage: vdb build|search|stats ...\n";
+        std::cerr << "usage: vdb build|search|stats|add|del ...\n";
         return 2;
     }
     std::string cmd = argv[1];
-    std::string vec, index, query;
+    std::string vec, index, query, ids, out;
     uint32_t k = 64, topk = 10, nprobe = 8;
     int iters = 8;
     for (int i = 2; i < argc; ++i) {
@@ -320,6 +463,8 @@ int main(int argc, char** argv) {
         if (a == "--vectors") next(vec);
         else if (a == "--index") next(index);
         else if (a == "--query") next(query);
+        else if (a == "--ids") next(ids);
+        else if (a == "--out") next(out);
         else if (a == "--k") { if (i + 1 < argc) k = static_cast<uint32_t>(std::atoi(argv[++i])); }
         else if (a == "--topk") { if (i + 1 < argc) topk = static_cast<uint32_t>(std::atoi(argv[++i])); }
         else if (a == "--nprobe") { if (i + 1 < argc) nprobe = static_cast<uint32_t>(std::atoi(argv[++i])); }
@@ -328,6 +473,12 @@ int main(int argc, char** argv) {
     if (cmd == "build") return cmd_build(vec, index, k, iters) ? 0 : 1;
     if (cmd == "search") return cmd_search(index, query, topk, nprobe) ? 0 : 1;
     if (cmd == "stats") { cmd_stats(index); return 0; }
+    if (cmd == "add") {
+        return cmd_add(index, vec, ids, out.empty() ? index : out) ? 0 : 1;
+    }
+    if (cmd == "del") {
+        return cmd_del(index, ids, out.empty() ? index : out) ? 0 : 1;
+    }
     std::cerr << "unknown command: " << cmd << "\n";
     return 2;
 }

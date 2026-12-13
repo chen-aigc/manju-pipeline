@@ -134,3 +134,44 @@ def test_go_stats_and_reload(monkeypatch):
     assert idx.go_stats(base_url="http://127.0.0.1:8600")["stats"]["n"] == 10
     assert idx.reload_go(base_url="http://127.0.0.1:8600")["ok"] is True
     assert urls[0].endswith("/vdb/stats") and urls[1].endswith("/vdb/reload")
+
+
+def test_exact_fallback_for_small_index(tmp_path):
+    """小索引默认全探测（=精确）：召回兜底比调 nprobe 更省事。"""
+    if find_binary() is None:
+        return
+    vecs = _data(n=200, dim=16)
+    idx = VectorIndex.build(vecs, k=8)
+    path = tmp_path / "e.vdb"
+    idx.save(path)
+    loaded = VectorIndex.load(path)
+    got = loaded.search(vecs[5], topk=5, nprobe=1)  # 故意给很小的 nprobe
+    v = vecs / np.linalg.norm(vecs, axis=1, keepdims=True)
+    exact = np.argsort(-(v @ v[5]))[:5]
+    assert [i for i, _ in got] == [int(i) for i in exact]
+
+
+def test_add_and_delete(tmp_path):
+    """增量维护：加进去能搜到，删掉搜不到，且不需要重训聚类。"""
+    if find_binary() is None:
+        return
+    rng = np.random.default_rng(11)
+    base = rng.normal(size=(100, 8)).astype(np.float32)
+    idx = VectorIndex.build(base, k=8)
+    path = tmp_path / "inc.vdb"
+    idx.save(path)
+    loaded = VectorIndex.load(path)
+    assert loaded.n == 100
+
+    extra = np.array([[9.0] * 8], dtype=np.float32)  # 明显独立的方向
+    stats = loaded.add(extra)
+    assert stats["n"] == 101
+
+    # 新向量应能被搜到（id 默认从现有最大 id+1 开始 = 100）
+    hits = loaded.search(extra[0], topk=1, nprobe=loaded.k)
+    assert hits[0][0] == 100, hits
+
+    stats2 = loaded.delete([100])
+    assert stats2["n"] == 100
+    hits2 = loaded.search(extra[0], topk=1, nprobe=loaded.k)
+    assert all(i != 100 for i, _ in hits2)

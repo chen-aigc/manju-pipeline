@@ -144,6 +144,37 @@ idx.search_many(queries, topk=5, nprobe=16) # 批量：一次进程调用
 向量库真正的价值：索引可落盘、可增量维护、不占 Python 内存（numpy 要让整矩阵常驻）
 ```
 
+## 增量维护（add / delete，2026-12-13 加）
+
+```powershell
+vdb add --index roles.vdb --vectors more.f32 [--ids 100,101] [--out roles2.vdb]
+vdb del --index roles.vdb --ids 3,7 [--out roles2.vdb]
+```
+
+```
+· 复用已有质心（不重训 k-means），新向量按最近质心进倒排表
+· 落盘仍整文件重写（O(n) IO），但省掉 k-means 与 embedding 重算
+· 删除 = 按 id 过滤后重写；空桶查询时自然跳过
+· 写回同路径时用 临时文件 + rename，写坏可恢复
+```
+
+Python：
+
+```python
+idx.add(vectors)          # 默认 id 从现有最大 id+1 往后编
+idx.delete([3, 7])
+```
+
+**诚实边界**：这是「不重训的增量」，不是 O(1) 插入；50 万条以上要真正的分段/可写
+倒排表，那时该换专业库。
+
+## 召回兜底（精确回退）
+
+```
+索引 n ≤ MANJU_VDB_EXACT_MAX（默认 50000）时，search 自动全探测（=精确）
+—— 小数据量下「赌 nprobe 的召回」没有意义，直接算准
+```
+
 ## 设计取舍
 
 ```

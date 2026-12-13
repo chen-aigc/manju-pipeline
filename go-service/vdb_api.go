@@ -62,6 +62,7 @@ func (s *Server) handleVDBSearch(w http.ResponseWriter, r *http.Request) {
 		batch = [][]float64{req.Query}
 	}
 
+	s.metrics.VDBSearches.Add(int64(len(batch)))
 	out := make([][]Hit, 0, len(batch))
 	for _, qf := range batch {
 		q := make([]float32, len(qf))

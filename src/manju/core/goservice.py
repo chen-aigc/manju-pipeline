@@ -43,7 +43,7 @@ class GoService:
         self.token = token if token is not None else os.environ.get("MANJU_GO_TOKEN", "")
 
     # ---------- 内部 ----------
-    def _request(self, method, path, payload=None):
+    def _request(self, method, path, payload=None, extra_headers=None):
         url = self.base_url + path
         data = None
         headers = {"Accept": "application/json"}
@@ -52,6 +52,8 @@ class GoService:
             headers["Content-Type"] = "application/json; charset=utf-8"
         if self.token:
             headers["X-Manju-Token"] = self.token
+        if extra_headers:
+            headers.update(extra_headers)
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
@@ -71,7 +73,7 @@ class GoService:
         """探活：返回 {ok, workers, queued, running}；服务没起会抛 GoServiceError。"""
         return self._request("GET", "/health")
 
-    def submit(self, name, argv, cwd="", timeout_sec=3600, idem_key=None):
+    def submit(self, name, argv, cwd="", timeout_sec=3600, idem_key=None, trace_id=None):
         """提交任务；返回 (job_id, created)。created=False 表示命中幂等 key 复用了旧任务。"""
         if not argv:
             raise GoServiceError("argv 不能为空")
@@ -83,7 +85,8 @@ class GoService:
         }
         if idem_key:
             payload["idem_key"] = idem_key
-        resp = self._request("POST", "/jobs", payload)
+        extra = {"X-Trace-Id": trace_id or str(idem_key or "")} if (trace_id or idem_key) else None
+        resp = self._request("POST", "/jobs", payload, extra_headers=extra)
         return resp["id"], bool(resp.get("created"))
 
     def get(self, job_id):

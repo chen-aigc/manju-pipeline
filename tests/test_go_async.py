@@ -27,7 +27,7 @@ class FakeGoSvc:
         self.submitted = []
         self.lock = threading.Lock()
 
-    def submit(self, name, argv, cwd="", timeout_sec=3600, idem_key=None):
+    def submit(self, name, argv, cwd="", timeout_sec=3600, idem_key=None, trace_id=None):
         with self.lock:
             self.submitted.append({"name": name, "argv": argv, "idem_key": idem_key})
         payload_path = Path(argv[argv.index("--payload") + 1])

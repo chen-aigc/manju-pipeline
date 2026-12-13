@@ -49,6 +49,7 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 		}
 		id, created := s.store.Submit(job)
 		if created {
+			s.metrics.JobsSubmitted.Add(1)
 			s.Enqueue(id)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "created": created})

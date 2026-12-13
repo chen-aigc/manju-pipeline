@@ -197,6 +197,35 @@ Python 内存 —— 旧版「8x」是拿「每次起进程」当基线，已作
 
 ---
 
+## 六点八、观测性：/metrics + trace（2026-12-13 加）
+
+**为什么不上 Prometheus**：单机服务、没有 Grafana，引客户端只是多一个依赖；
+先把「请求量 / 失败量 / 平均延迟 / 队列深度 / 任务终态 / 检索次数」以 JSON 暴露，
+字段命名对齐 Prometheus 习惯，将来接监控不用重排。
+
+```powershell
+curl http://127.0.0.1:8600/metrics     # 免鉴权，和 /health 一样
+```
+
+```json
+{"uptime_sec":2,"requests_total":4,"requests_failed":0,"request_avg_ms":5.955,
+ "jobs_submitted":1,"jobs_succeeded":1,"jobs_failed":0,"jobs_cancelled":0,
+ "jobs_queued":0,"jobs_running":0,"workers":1,
+ "vdb_searches":0,"vdb_reloads":0,"auth_failures":0,"vdb":null}
+```
+
+**trace**：每个请求分配 `X-Trace-Id`（Python 提交任务时传 `job.id`），
+Go 每条请求打一行 JSON 日志：
+
+```json
+{"ts":"2026-12-13T18:20:25+08:00","trace":"trace-demo-2","method":"POST",
+ "path":"/jobs","status":200,"ms":5.34}
+```
+
+一次「提交 → 执行 → 检索」在日志里靠 trace 串起来（grep 一个 id 就能看到全链路）。
+
+---
+
 ## 七、Python 侧接入（2026-12-13 加）
 
 **目标**：让 `JobManager` 不再自己开线程跑任务，把并发/超时/取消/重启恢复交给 Go。

@@ -77,7 +77,9 @@ class VectorIndex:
 
     def __init__(self, dim, ids=None, vectors=None, path=None, meta=None):
         self.dim = int(dim)
+        self.k = 0
         self.ids = np.asarray(ids, dtype=np.int64) if ids is not None else np.array([], dtype=np.int64)
+        self.n = int(len(self.ids))
         self.vectors = _normalize(vectors) if vectors is not None else None
         self.path = Path(path) if path else None
         self.meta = dict(meta or {})
@@ -147,23 +149,39 @@ class VectorIndex:
         obj = cls(0, path=path)
         obj._index_bytes = path.read_bytes()
         obj.engine = "native"
-        # dim 从文件头读：magic(4) + version(4) + dim(4) + n(8)
+        # 头部：magic(4)+version(4)+dim(4)+n(8)+k(4)+nprobe(4)
         obj.dim = int(struct.unpack_from("<I", obj._index_bytes, 8)[0])
         obj.n = int(struct.unpack_from("<Q", obj._index_bytes, 12)[0])
+        obj.k = int(struct.unpack_from("<I", obj._index_bytes, 20)[0])
         return obj
 
     # ---------- 检索 ----------
-    def search(self, query, topk=10, nprobe=8):
-        """返回 [(id, score), ...]，按 score 降序。"""
-        return self.search_many([query], topk=topk, nprobe=nprobe)[0]
+    # 精确回退阈值：索引足够小时，与其赌 nprobe 的召回，不如直接全探测（=精确）
+    EXACT_MAX_DEFAULT = 50000
 
-    def search_many(self, queries, topk=10, nprobe=8, timing=None):
+    def _effective_nprobe(self, nprobe, exact_if_small=None):
+        """小于阈值时强制全探测：这是「召回兜底」最省事的做法。"""
+        if exact_if_small is None:
+            exact_if_small = self.n and self.n <= int(
+                os.environ.get("MANJU_VDB_EXACT_MAX", self.EXACT_MAX_DEFAULT))
+        if exact_if_small and self.k:
+            return self.k
+        return nprobe
+
+    def search(self, query, topk=10, nprobe=8, exact_if_small=None):
+        """返回 [(id, score), ...]，按 score 降序。"""
+        return self.search_many([query], topk=topk, nprobe=nprobe,
+                                exact_if_small=exact_if_small)[0]
+
+    def search_many(self, queries, topk=10, nprobe=8, timing=None,
+                    exact_if_small=None):
         """批量检索：一次进程调用算完所有查询（避免每条都加载一遍索引）。
 
         timing 传一个 dict 进来，会填 load_ms / scan_ms（原生工具从 stderr 回报）：
         这两个数分开看才公平 —— 索引加载是「启动成本」，扫描才是「每条查询的成本」。
         """
         mat = _normalize(np.asarray(queries, dtype=np.float32))
+        nprobe = self._effective_nprobe(nprobe, exact_if_small)
         if self.engine == "native" and self.path and self.path.suffix == ".vdb":
             out = self._search_native(mat, topk, nprobe, timing)
             if out is not None:
@@ -261,3 +279,50 @@ class VectorIndex:
                                      headers={"Content-Type": "application/json", **_go_headers()})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
+    # ---------- 增量维护（add / delete）----------
+    def _run_update(self, args):
+        exe = find_binary()
+        if exe is None:
+            raise RuntimeError("增量维护需要 native/bin/vdb.exe")
+        proc = subprocess.run([str(exe)] + args, capture_output=True)
+        if proc.returncode != 0:
+            raise RuntimeError(proc.stderr.decode("utf-8", "replace")[:300])
+        return json.loads(proc.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
+
+    def add(self, vectors, ids=None, out=None):
+        """增量加向量：复用已有质心，新向量按最近质心进倒排表。
+
+        ids 为空则从「现有最大 id + 1」往后编；out 为空则原地更新。
+        """
+        mat = _normalize(vectors)
+        exe = find_binary()
+        if exe is None:
+            raise RuntimeError("增量维护需要 native/bin/vdb.exe")
+        target = Path(out) if out else self.path
+        if target is None:
+            raise RuntimeError("缺少索引路径")
+        with tempfile.TemporaryDirectory(prefix="vdb-add-") as td:
+            vec_path = Path(td) / "more.f32"
+            write_vectors(vec_path, mat)
+            args = ["add", "--index", str(self.path), "--vectors", str(vec_path),
+                    "--out", str(target)]
+            if ids is not None:
+                args += ["--ids", ",".join(str(int(i)) for i in ids)]
+            stats = self._run_update(args)
+        self.path = target
+        self._index_bytes = target.read_bytes()
+        self.n = int(stats.get("n", self.n + mat.shape[0]))
+        return stats
+
+    def delete(self, ids, out=None):
+        """按 id 删向量：过滤后重写索引（桶可能变空，查询时空桶自然跳过）。"""
+        target = Path(out) if out else self.path
+        if target is None:
+            raise RuntimeError("缺少索引路径")
+        stats = self._run_update(["del", "--index", str(self.path),
+                                  "--ids", ",".join(str(int(i)) for i in ids),
+                                  "--out", str(target)])
+        self.path = target
+        self._index_bytes = target.read_bytes()
+        self.n = int(stats.get("n", max(0, self.n - len(ids))))
+        return stats

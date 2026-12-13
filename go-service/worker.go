@@ -14,12 +14,13 @@ const maxCapture = 64 * 1024
 
 // Server 把 Store + worker 池 + HTTP 处理器绑在一起。
 type Server struct {
-	store  *Store
-	queue  chan string
-	worker int
-	done   chan struct{}
-	vdb    *VDB   // 向量检索（--vdb 未指定时为 nil）
-	token  string // 非空时所有接口（/health 除外）要求 X-Manju-Token
+	store   *Store
+	queue   chan string
+	worker  int
+	done    chan struct{}
+	vdb     *VDB     // 向量检索（--vdb 未指定时为 nil）
+	token   string   // 非空时所有接口（/health 除外）要求 X-Manju-Token
+	metrics *Metrics // 计数器（/metrics 与请求日志用）
 }
 
 func NewServer(store *Store, workers int) *Server {
@@ -27,10 +28,11 @@ func NewServer(store *Store, workers int) *Server {
 		workers = 1
 	}
 	return &Server{
-		store:  store,
-		queue:  make(chan string, 1024),
-		worker: workers,
-		done:   make(chan struct{}),
+		store:   store,
+		queue:   make(chan string, 1024),
+		worker:  workers,
+		done:    make(chan struct{}),
+		metrics: NewMetrics(),
 	}
 }
 
@@ -96,13 +98,17 @@ func (s *Server) runOne(id string) {
 	}
 	switch {
 	case ctx.Err() == context.DeadlineExceeded:
+		s.bumpResult(StatusFailed)
 		s.store.Finish(id, StatusFailed, exitCode, stdout, stderr,
 			fmt.Sprintf("超时（%ds）", job.TimeoutSec))
 	case ctx.Err() == context.Canceled:
+		s.bumpResult(StatusCancelled)
 		s.store.Finish(id, StatusCancelled, exitCode, stdout, stderr, "cancelled")
 	case err != nil:
+		s.bumpResult(StatusFailed)
 		s.store.Finish(id, StatusFailed, exitCode, stdout, stderr, err.Error())
 	default:
+		s.bumpResult(StatusSucceeded)
 		s.store.Finish(id, StatusSucceeded, 0, stdout, stderr, "")
 	}
 }
@@ -110,4 +116,19 @@ func (s *Server) runOne(id string) {
 // Enqueue 把任务放进队列（HTTP 层调用）。
 func (s *Server) Enqueue(id string) {
 	s.queue <- id
+}
+
+// bumpResult 汇总任务终态计数（/metrics 用）。
+func (s *Server) bumpResult(status string) {
+	if s.metrics == nil {
+		return
+	}
+	switch status {
+	case StatusSucceeded:
+		s.metrics.JobsSucceeded.Add(1)
+	case StatusFailed:
+		s.metrics.JobsFailed.Add(1)
+	case StatusCancelled:
+		s.metrics.JobsCancelled.Add(1)
+	}
 }
