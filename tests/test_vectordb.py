@@ -85,3 +85,52 @@ def test_stats_fields(tmp_path):
     idx = VectorIndex.build(vecs, k=4)
     st = idx.stats()
     assert st["dim"] == 8
+
+
+class _FakeResp:
+    def __init__(self, payload):
+        import json
+        self._body = json.dumps(payload).encode("utf-8")
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_search_via_go(monkeypatch):
+    """检索走 Go：请求体/返回解析正确（不启真服务）。"""
+    calls = []
+
+    def fake(req, timeout=None):
+        import json
+        body = json.loads(req.data.decode("utf-8"))
+        calls.append({"url": req.full_url, "body": body})
+        return _FakeResp({"results": [{"id": 7, "score": 0.9}, {"id": 3, "score": 0.8}],
+                          "n": 100})
+
+    monkeypatch.setattr("manju.core.vectordb.urllib.request.urlopen", fake)
+    idx = VectorIndex(4)
+    out = idx.search_via_go([[1, 0, 0, 0]], topk=2, nprobe=8,
+                            base_url="http://127.0.0.1:8600")
+    assert out[0][0] == (7, 0.9)
+    assert calls[0]["url"].endswith("/vdb/search")
+    assert calls[0]["body"]["topk"] == 2 and calls[0]["body"]["nprobe"] == 8
+
+
+def test_go_stats_and_reload(monkeypatch):
+    urls = []
+
+    def fake(req, timeout=None):
+        urls.append(getattr(req, "full_url", req))
+        return _FakeResp({"ok": True, "stats": {"n": 10}})
+
+    monkeypatch.setattr("manju.core.vectordb.urllib.request.urlopen", fake)
+    idx = VectorIndex(4, path=Path("x.vdb"))
+    assert idx.go_stats(base_url="http://127.0.0.1:8600")["stats"]["n"] == 10
+    assert idx.reload_go(base_url="http://127.0.0.1:8600")["ok"] is True
+    assert urls[0].endswith("/vdb/stats") and urls[1].endswith("/vdb/reload")

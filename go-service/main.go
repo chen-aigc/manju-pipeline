@@ -26,6 +26,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8600", "监听地址")
 	workers := flag.Int("workers", 4, "并发 worker 数")
 	statePath := flag.String("state", "state.json", "任务状态文件（空字符串=不持久化）")
+	vdbPath := flag.String("vdb", "", "向量索引路径（给 --vdb 才启用检索接口）")
 	flag.Parse()
 
 	store := NewStore(*statePath)
@@ -44,10 +45,25 @@ func main() {
 		srv.Enqueue(id)
 	}
 
+	// 向量库：启动时加载一次，之后检索走内存（Python 入库重建后调 /vdb/reload）
+	if *vdbPath != "" {
+		vdb, err := LoadVDB(*vdbPath)
+		if err != nil {
+			log.Printf("[go-service] 向量索引加载失败（检索接口不可用）：%v", err)
+		} else {
+			srv.vdb = vdb
+			fmt.Printf("[go-service] 向量索引: %s (n=%d dim=%d k=%d)\n",
+				*vdbPath, vdb.n, vdb.dim, vdb.k)
+		}
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", srv.handleHealth)
 	mux.HandleFunc("/jobs", srv.handleJobs)
 	mux.HandleFunc("/jobs/", srv.handleJob)
+	mux.HandleFunc("/vdb/stats", srv.handleVDBStats)
+	mux.HandleFunc("/vdb/search", srv.handleVDBSearch)
+	mux.HandleFunc("/vdb/reload", srv.handleVDBReload)
 
 	httpSrv := &http.Server{
 		Addr:              *addr,

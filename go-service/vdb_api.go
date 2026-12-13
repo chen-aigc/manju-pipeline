@@ -1,0 +1,96 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+// 向量检索接口：检索在 Go，入库在 Python。
+//
+// 分工：
+//   Python  算 embedding → 归一化 → 调 vdb.exe 建 .vdb → 调 /vdb/reload
+//   Go      常驻内存索引，POST /vdb/search 直接返回 top-k（不读盘、不起进程）
+
+func (s *Server) requireVDB(w http.ResponseWriter) bool {
+	if s.vdb == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"error": "向量索引未加载：启动时加 --vdb <path>，或先调 /vdb/reload",
+		})
+		return false
+	}
+	return true
+}
+
+// handleVDBStats 返回索引规模，方便 Python 侧确认 reload 是否生效。
+func (s *Server) handleVDBStats(w http.ResponseWriter, r *http.Request) {
+	if !s.requireVDB(w) {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.vdb.Stats())
+}
+
+// handleVDBSearch 检索：{query: [...], topk: 10, nprobe: 16}
+func (s *Server) handleVDBSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 POST"})
+		return
+	}
+	if !s.requireVDB(w) {
+		return
+	}
+	var req struct {
+		Query  []float64 `json:"query"`
+		TopK   int       `json:"topk"`
+		NProbe int       `json:"nprobe"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON: " + err.Error()})
+		return
+	}
+	if len(req.Query) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "query 不能为空"})
+		return
+	}
+	q := make([]float32, len(req.Query))
+	for i, x := range req.Query {
+		q[i] = float32(x)
+	}
+	hits, err := s.vdb.Search(q, req.TopK, req.NProbe)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": hits, "n": s.vdb.n})
+}
+
+// handleVDBReload 换索引（Python 入库重建后调用）。
+func (s *Server) handleVDBReload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 POST"})
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	path := req.Path
+	if path == "" && s.vdb != nil {
+		path = s.vdb.path
+	}
+	if path == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺少 path（首次加载需要指定）"})
+		return
+	}
+	if s.vdb == nil {
+		v, err := LoadVDB(path)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		s.vdb = v
+	} else if err := s.vdb.Reload(path); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stats": s.vdb.Stats()})
+}

@@ -18,6 +18,7 @@ type Server struct {
 	queue  chan string
 	worker int
 	done   chan struct{}
+	vdb    *VDB // 向量检索（--vdb 未指定时为 nil）
 }
 
 func NewServer(store *Store, workers int) *Server {

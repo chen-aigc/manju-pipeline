@@ -23,6 +23,8 @@ import os
 import struct
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +32,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MAGIC_VEC = 0x43455646  # "FVEC"
 VERSION = 1
+DEFAULT_GO_URL = "http://127.0.0.1:8600"
 
 
 def find_binary():
@@ -211,3 +214,42 @@ class VectorIndex:
                     d["engine"] = "native"
                     return d
         return {"engine": "numpy", "n": len(self.ids), "dim": self.dim}
+
+    # ---------- 检索服务化（Go）----------
+    def search_via_go(self, queries, topk=10, nprobe=16, base_url=None, timeout=10):
+        """走 Go 服务的检索接口：索引常驻 Go 内存，不建进程、不读盘。
+
+        为什么检索放 Go：入库（Python）是低频的，检索是高频的；
+        每次查询都起 vdb.exe 要重新读整个索引（10 万条 25MB 约 15ms），
+        Go 服务启动时加载一次，之后单条查询降为亚毫秒。
+        """
+        base = (base_url or os.environ.get("MANJU_GO_SERVICE") or DEFAULT_GO_URL).rstrip("/")
+        mat = _normalize(np.asarray(queries, dtype=np.float32))
+        out = []
+        for q in mat:
+            body = json.dumps({"query": [float(x) for x in q], "topk": int(topk),
+                               "nprobe": int(nprobe)}).encode("utf-8")
+            req = urllib.request.Request(base + "/vdb/search", data=body, method="POST",
+                                         headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+            except (urllib.error.URLError, urllib.error.HTTPError, ValueError) as exc:
+                raise RuntimeError("Go 检索服务不可用：%s" % exc) from exc
+            out.append([(int(r["id"]), float(r["score"])) for r in payload.get("results", [])])
+        return out
+
+    def go_stats(self, base_url=None, timeout=10):
+        """读 Go 侧索引状态（确认 reload 生效）。"""
+        base = (base_url or os.environ.get("MANJU_GO_SERVICE") or DEFAULT_GO_URL).rstrip("/")
+        with urllib.request.urlopen(base + "/vdb/stats", timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def reload_go(self, base_url=None, timeout=30):
+        """入库重建索引后调用：让 Go 换新索引，不重启服务。"""
+        base = (base_url or os.environ.get("MANJU_GO_SERVICE") or DEFAULT_GO_URL).rstrip("/")
+        body = json.dumps({"path": str(self.path)}).encode("utf-8")
+        req = urllib.request.Request(base + "/vdb/reload", data=body, method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))

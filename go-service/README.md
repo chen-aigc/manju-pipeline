@@ -143,6 +143,59 @@ tools/ops/混血演示.py          端到端演示脚本
 
 ---
 
+## 六点五、向量检索：检索在 Go，入库在 Python（2026-12-13 加）
+
+**为什么这么分**：入库是低频重活（算 embedding、建索引、落盘），检索是高频轻活（top-k）。
+Python 负责入库，Go 常驻内存负责检索 —— 省掉「每次查询都启动进程 + 读整个索引」。
+
+```
+Python  ├─ 算 embedding / 归一化
+        ├─ 调 vdb.exe 建 .vdb（IVF-Flat）
+        └─ POST /vdb/reload  ──────────► Go 服务换索引（不用重启）
+                                          │
+检索请求  POST /vdb/search {query, topk, nprobe}
+                                          ▼
+                                    Go 内存里扫 nprobe 个倒排表 → top-k
+```
+
+**接口**：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/vdb/stats` | 索引规模 / 路径 / 内存占用 |
+| POST | `/vdb/search` | `{query: [...], topk, nprobe}` → `{results: [{id, score}], n}` |
+| POST | `/vdb/reload` | `{path?: "..."}`：首次加载或换索引 |
+
+**启动**：
+
+```powershell
+# 启动即加载索引
+.\manju-service.exe -addr 127.0.0.1:8600 -workers 2 --vdb D:\data\assets.vdb
+```
+
+**Python 侧**（`manju.core.vectordb`）：
+
+```python
+idx = VectorIndex.build(vectors, k=128)
+idx.save("assets.vdb")
+idx.reload_go()                                  # 通知 Go 换索引
+idx.search_via_go([query], topk=10, nprobe=16)   # 检索走 Go
+idx.go_stats()                                   # 确认 reload 生效
+```
+
+**实测**（2 万条 × 64 维，50 条查询）：
+
+```
+Go 常驻   : 3.6 ms/条（含 HTTP 往返；Go 内部扫描是亚毫秒级）
+每次起进程: 30.2 ms/条（含读 5MB 索引）
+提速      : 8x
+recall@10 : 0.98（nprobe=16 vs 全探测）
+```
+
+复现：`python tools\ops\素材检索演示.py`（先起服务）
+
+---
+
 ## 七、Python 侧接入（2026-12-13 加）
 
 **目标**：让 `JobManager` 不再自己开线程跑任务，把并发/超时/取消/重启恢复交给 Go。
