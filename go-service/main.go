@@ -25,11 +25,24 @@ import (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8600", "监听地址")
 	workers := flag.Int("workers", 4, "并发 worker 数")
+	statePath := flag.String("state", "state.json", "任务状态文件（空字符串=不持久化）")
 	flag.Parse()
 
-	store := NewStore()
+	store := NewStore(*statePath)
+	// 恢复上次的任务表：排队中的重新入队，运行中的标失败（子进程已不在）
+	if queued, err := store.Load(); err != nil {
+		log.Printf("[go-service] 读取状态文件失败（按空表启动）：%v", err)
+	} else if len(queued) > 0 {
+		fmt.Printf("[go-service] 从 %s 恢复 %d 个排队任务\n", *statePath, len(queued))
+	} else if *statePath != "" {
+		fmt.Printf("[go-service] 状态文件: %s\n", *statePath)
+	}
+
 	srv := NewServer(store, *workers)
 	srv.Start()
+	for _, id := range store.QueuedIDs() {
+		srv.Enqueue(id)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", srv.handleHealth)

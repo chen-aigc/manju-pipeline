@@ -94,3 +94,86 @@ func TestCancelQueued(t *testing.T) {
 		t.Fatalf("状态应为 cancelled，实际 %s", got.Status)
 	}
 }
+
+func TestStateRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/state.json"
+
+	st := NewStore(path)
+	if _, err := st.Load(); err != nil {
+		t.Fatalf("首次 Load 不应报错：%v", err)
+	}
+	id, _ := st.Submit(&Job{Name: "e2e", Argv: []string{"echo", "hi"},
+		TimeoutSec: 30, IdemKey: "k-roundtrip"})
+	st.MarkRunning(id, func() {})
+	st.Finish(id, StatusSucceeded, 0, "hi", "", "")
+
+	st2 := NewStore(path)
+	if _, err := st2.Load(); err != nil {
+		t.Fatalf("第二次 Load 报错：%v", err)
+	}
+	got, ok := st2.Get(id)
+	if !ok {
+		t.Fatal("恢复后应能找到任务")
+	}
+	if got.Status != StatusSucceeded || got.Stdout != "hi" {
+		t.Fatalf("字段没恢复对：status=%s stdout=%q", got.Status, got.Stdout)
+	}
+	if got.IdemKey != "k-roundtrip" {
+		t.Fatalf("幂等 key 没恢复：%q", got.IdemKey)
+	}
+}
+
+func TestStateRecoverRunningMarkedFailed(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/state.json"
+
+	st := NewStore(path)
+	id, _ := st.Submit(&Job{Name: "half", Argv: []string{"echo"}})
+	st.MarkRunning(id, func() {}) // 模拟「跑到一半进程被杀」
+
+	st2 := NewStore(path)
+	queued, err := st2.Load()
+	if err != nil {
+		t.Fatalf("Load 报错：%v", err)
+	}
+	if len(queued) != 0 {
+		t.Fatalf("运行中的任务不应重新入队：%v", queued)
+	}
+	got, _ := st2.Get(id)
+	if got.Status != StatusFailed {
+		t.Fatalf("重启后运行中的任务应标 failed，实际 %s", got.Status)
+	}
+	if !strings.Contains(got.Error, "重启") {
+		t.Fatalf("错误信息应说明重启中断：%q", got.Error)
+	}
+}
+
+func TestStateQueuedReenqueue(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/state.json"
+
+	st := NewStore(path)
+	id, _ := st.Submit(&Job{Name: "waiting", Argv: []string{"echo"}})
+	// 没有 worker 消费：任务保持 queued
+	if got, _ := st.Get(id); got.Status != StatusQueued {
+		t.Fatalf("应为 queued，实际 %s", got.Status)
+	}
+
+	st2 := NewStore(path)
+	queued, err := st2.Load()
+	if err != nil {
+		t.Fatalf("Load 报错：%v", err)
+	}
+	if len(queued) != 1 || queued[0] != id {
+		t.Fatalf("排队任务应被返回用于重新入队：%v", queued)
+	}
+}
+
+func TestNoStateFileWhenDisabled(t *testing.T) {
+	st := NewStore("") // 不持久化
+	id, _ := st.Submit(&Job{Name: "x", Argv: []string{"echo"}})
+	if _, ok := st.Get(id); !ok {
+		t.Fatal("无持久化时任务也应能查")
+	}
+}

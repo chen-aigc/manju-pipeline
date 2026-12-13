@@ -105,7 +105,7 @@ tools/ops/混血演示.py          端到端演示脚本
 ## 五、已知边界（下一步）
 
 ```
-· 状态在内存：进程重启任务丢失 → 下一步 state.json 原子写（照抄 Python 侧做法）
+· 状态已持久化（见第六节），但只保留最近的任务表，没有历史清理策略
 · 没有鉴权：只监听 127.0.0.1，公网必须加 token
 · 没有限流：worker 数固定，队列满会阻塞 Enqueue（1024 缓冲）
 · 输出截断在 64KB：完整日志应由任务自己写文件
@@ -114,7 +114,36 @@ tools/ops/混血演示.py          端到端演示脚本
 
 ---
 
-## 六、和原仓库的关系
+## 六、状态持久化（2026-12-13 加）
+
+**问题**：Go 服务重启（升级 / 崩了 / 手动 kill）后任务表全丢，等于「这一集白等了」。
+
+**做法**：每次状态变化整表原子写 `state.json`（临时文件 + fsync + rename）；
+启动时读回来并做「重启后修正」：
+
+| 重启前状态 | 重启后 | 理由 |
+|---|---|---|
+| `queued` | 重新入队 | 还没跑，重跑安全（幂等 key 兜底） |
+| `running` | `failed`，错误信息「服务重启，执行中断」 | 子进程已随父进程消失，谎称成功更糟 |
+| `succeeded` / `failed` / `cancelled` | 原样保留 | Python 侧随时可查结果 |
+
+**实测**（`D:\tmp\e2e_state_test.py`，真实 kill 进程再启动）：
+
+```
+杀进程前: quick=succeeded long=running queued=queued   state.json 1570 字节
+重启后:   quick=succeeded / long=failed「服务重启，执行中断」/ queued=succeeded(重新跑完)
+```
+
+**用法**：
+
+```powershell
+.\manju-service.exe -addr 127.0.0.1:8600 -workers 2 -state state.json
+.\manju-service.exe -state ""          # 不持久化（跑测试/临时用）
+```
+
+---
+
+## 七、和原仓库的关系
 
 ```
 D:\deepseek文件区\manju        正在用的版本，一行没改

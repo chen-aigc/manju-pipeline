@@ -44,10 +44,15 @@ type Store struct {
 	jobs    map[string]*Job
 	byIdem  map[string]string // idem_key → job id（幂等提交）
 	counter int
+	path    string // state.json 路径；空字符串表示不持久化
 }
 
-func NewStore() *Store {
-	return &Store{jobs: make(map[string]*Job), byIdem: make(map[string]string)}
+func NewStore(path ...string) *Store {
+	p := ""
+	if len(path) > 0 {
+		p = path[0]
+	}
+	return &Store{jobs: make(map[string]*Job), byIdem: make(map[string]string), path: p}
 }
 
 func newID() string {
@@ -61,10 +66,10 @@ func newID() string {
 // Submit 入队；同一 idem_key 且原任务未失败时直接返回原任务 id（幂等）。
 func (s *Store) Submit(j *Job) (string, bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if j.IdemKey != "" {
 		if id, ok := s.byIdem[j.IdemKey]; ok {
 			if old, ok2 := s.jobs[id]; ok2 && old.Status != StatusFailed {
+				s.mu.Unlock()
 				return id, false
 			}
 		}
@@ -77,6 +82,8 @@ func (s *Store) Submit(j *Job) (string, bool) {
 		s.byIdem[j.IdemKey] = j.ID
 	}
 	s.counter++
+	s.mu.Unlock()
+	_ = s.Save()
 	return j.ID, true
 }
 
@@ -104,18 +111,18 @@ func (s *Store) List(status string) []Job {
 // MarkRunning 标记开始执行并保存 cancel 句柄（供 DELETE /jobs/{id} 用）。
 func (s *Store) MarkRunning(id string, cancel func()) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if j, ok := s.jobs[id]; ok {
 		j.Status = StatusRunning
 		j.StartedAt = time.Now()
 		j.cancel = cancel
 	}
+	s.mu.Unlock()
+	_ = s.Save()
 }
 
 // Finish 记录终态。
 func (s *Store) Finish(id string, status string, exitCode int, stdout, stderr, errMsg string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if j, ok := s.jobs[id]; ok {
 		j.Status = status
 		j.ExitCode = exitCode
@@ -125,6 +132,8 @@ func (s *Store) Finish(id string, status string, exitCode int, stdout, stderr, e
 		j.FinishedAt = time.Now()
 		j.cancel = nil
 	}
+	s.mu.Unlock()
+	_ = s.Save()
 }
 
 // Cancel 取消排队中或运行中的任务；返回是否真的取消了。
@@ -132,11 +141,9 @@ func (s *Store) Cancel(id string) bool {
 	s.mu.Lock()
 	j, ok := s.jobs[id]
 	var cancel func()
-	if ok {
-		cancel = j.cancel
-	}
 	status := ""
 	if ok {
+		cancel = j.cancel
 		status = j.Status
 	}
 	s.mu.Unlock()
