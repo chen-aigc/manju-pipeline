@@ -240,6 +240,10 @@ class PackBuilder:
         # 6. 说明文档
         self._write_readme()
 
+        # 6.5 重复检测（C++ 指纹）：素材包内同内容文件报告出来，
+        #     交付前让剪辑知道「这两个镜用的是同一张图」，而不是自己发现。
+        dup = self._scan_duplicates(dirs["tl"])
+
         # 7. 打包
         zip_path = None
         if zip_it:
@@ -254,6 +258,7 @@ class PackBuilder:
             "videos": n_vid,
             "audio": len(self.audio),
             "warnings": self.warnings,
+            "duplicates": dup,
         }
 
     def _collect_audio(self, dest: Path) -> None:
@@ -554,6 +559,48 @@ class PackBuilder:
         atomic.atomic_write_text(
             self.pack_dir / "checklist.txt", "\n".join(check),
             encoding="utf-8")
+
+    def _scan_duplicates(self, dest: Path) -> Optional[Dict[str, Any]]:
+        """用原生指纹扫一遍素材包，找出内容完全相同的文件。
+
+        为什么放在导出这一步：交付前是最有价值的时机 ——
+        剪辑拿到包就能看到「镜 03 和镜 07 是同一张图」，避免重复劳动或误用。
+        原生工具不可用时退回 Python（慢一点，结论一样）。
+        """
+        try:
+            from . import native
+        except Exception:  # noqa: BLE001
+            return None
+        try:
+            rep = native.report(self.pack_dir)
+        except Exception as exc:  # noqa: BLE001
+            self.warnings.append(f"重复检测失败（不影响导出）：{exc!r}")
+            return None
+
+        summary = {
+            "engine": rep.get("engine"),
+            "files": rep.get("files"),
+            "bytes": rep.get("bytes"),
+            "dup_groups": rep.get("dup_groups"),
+            "wasted_bytes": rep.get("wasted_bytes"),
+        }
+        # 只保留组内路径（去掉绝对路径前缀），报告给人看
+        groups = []
+        for h, paths in (rep.get("duplicates") or {}).items():
+            groups.append({"hash": h, "paths": [Path(p).name for p in paths]})
+        summary["groups"] = groups
+
+        if summary["dup_groups"]:
+            self.warnings.append(
+                "素材包内有 %d 组重复文件（可省 %.1f MB），详见 05_时间轴/重复报告.json"
+                % (summary["dup_groups"], (summary["wasted_bytes"] or 0) / 1024 / 1024))
+        try:
+            atomic.atomic_write_text(
+                dest / "重复报告.json",
+                json.dumps(summary, ensure_ascii=False, indent=2))
+        except Exception as exc:  # noqa: BLE001
+            self.warnings.append(f"重复报告写入失败：{exc!r}")
+        return summary
 
     def _make_zip(self) -> Path:
         """打包成 zip。"""

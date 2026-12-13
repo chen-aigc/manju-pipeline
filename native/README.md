@@ -208,6 +208,20 @@ MANJU_VECTOR_BACKEND=go      Go 服务常驻内存检索（需要 go-service 在
 测试：`tests/test_vector_mem_accel.py`（4 个用例：默认 numpy / native 结果结构一致 /
 去重 / 原生缺失时回退）。
 
+### 素材包导出时做重复检测（pack_export）
+
+`python
+res = export_pack("项目", 1)
+res["duplicates"]        # {engine, files, bytes, dup_groups, wasted_bytes, groups}
+# 同时落盘：素材包_xxx/05_时间轴/重复报告.json
+# 有重复时 warnings 里会多一条：「素材包内有 N 组重复文件（可省 X MB）」
+`
+
+**为什么放在导出**：交付前是最有价值的时机 —— 剪辑拿到包就能看到
+「镜 03 和镜 07 是同一张图」，避免重复劳动；原生工具缺失时退回 Python，结论一致。
+
+测试：	ests/test_pack_duplicates.py（3 个用例：有重复 / 无重复 / 原生缺失回退）。
+
 ## 怎么在管线里启用
 
 ```powershell
