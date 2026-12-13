@@ -1,0 +1,124 @@
+# go-service：管线服务层（Go）
+
+> 这是「Go + Python 混血」的第一块：**Python 负责编排，Go 负责调度**。
+> 原 `manju` 仓库一行没动；这里是复制出来的实验分支 `manju-hybrid`。
+
+---
+
+## 一、为什么拆
+
+```
+Python 擅长      调模型、写 prompt、插件、账本、评测
+Python 不擅长    并发调度、子进程生命周期、超时/取消、单文件部署
+Go 擅长           goroutine 池、context 取消、交叉编译单文件、内存可控
+```
+
+**边界原则：Go 不碰业务逻辑，只负责「按并发跑命令并报告结果」。**
+
+```
+Python 提交任务  →  Go 排队/并发/超时/取消  →  Python 收结果（stdout/状态/退出码）
+```
+
+---
+
+## 二、接口（HTTP + JSON）
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| GET | `/health` | `{ok, workers, queued, running}` |
+| POST | `/jobs` | 提交 `{name, argv[], cwd, timeout_sec, idem_key}` → `{id, created}` |
+| GET | `/jobs` | 列任务（`?status=failed` 过滤） |
+| GET | `/jobs/{id}` | 查单个任务（状态/输出/退出码） |
+| DELETE | `/jobs/{id}` | 取消排队/运行中的任务 |
+
+**任务状态**：`queued → running → succeeded / failed / cancelled`
+
+**内置的三个能力**（都是管线里真实需要过的）：
+
+```
+并发上限     -workers N，不会因为提交 100 集把机器打爆
+超时         timeout_sec，到点由 Go 切断子进程（Python 里做这个很容易漏）
+幂等         idem_key 相同且未失败 → 直接返回旧任务，不重复跑
+```
+
+---
+
+## 三、跑起来
+
+```powershell
+# 1) 编译（Go 1.23+）
+cd go-service
+go build -o manju-service.exe .
+
+# 2) 起服务
+.\manju-service.exe -addr 127.0.0.1:8600 -workers 2
+
+# 3) 验证
+curl http://127.0.0.1:8600/health
+```
+
+Python 侧：
+
+```python
+from manju.core.goservice import GoService
+
+svc = GoService()                     # 默认 127.0.0.1:8600，可用 MANJU_GO_SERVICE 覆盖
+jid, created = svc.submit("一集", ["python", "-m", "manju.core.orchestrator", "--chapter", "1"],
+                          cwd="D:/.../manju", timeout_sec=3600, idem_key="ch1-run1")
+job = svc.wait(jid, poll=0.5)
+print(job["status"], job["stdout"][-500:])
+```
+
+**一条命令验证整条链路**：
+
+```powershell
+python tools\ops\混血演示.py
+```
+
+实测输出（2026-12-13）：
+
+```
+健康检查: {'ok': True, 'workers': 2, 'queued': 0, 'running': 0}
+演示 1：3 个任务并发，总耗时 2.7 秒（串行 ≥3.6 秒）
+演示 2：幂等提交，第二次 created=False，id 相同=True
+演示 3：sleep 10s + timeout 2s → failed / 超时（2s）
+```
+
+---
+
+## 四、代码结构
+
+```
+go-service/
+├── main.go        启动参数 + 路由注册
+├── store.go       任务表（内存 + 互斥锁）、状态机、幂等 key、取消
+├── worker.go      worker 池、context 超时、输出截断（保留尾部 64KB）
+├── api.go         HTTP 处理（/health /jobs /jobs/{id}）
+└── service_test.go  Go 单测：幂等 / 跑命令 / 超时 / 取消
+src/manju/core/goservice.py   Python 客户端（标准库 urllib，不引第三方依赖）
+tests/test_goservice.py       客户端单测 7 个（不依赖真服务）
+tools/ops/混血演示.py          端到端演示脚本
+```
+
+---
+
+## 五、已知边界（下一步）
+
+```
+· 状态在内存：进程重启任务丢失 → 下一步 state.json 原子写（照抄 Python 侧做法）
+· 没有鉴权：只监听 127.0.0.1，公网必须加 token
+· 没有限流：worker 数固定，队列满会阻塞 Enqueue（1024 缓冲）
+· 输出截断在 64KB：完整日志应由任务自己写文件
+· C++ 留作「性能层」：本机已装 gcc 16.2 / cmake 4.5，等有真实热点再上
+```
+
+---
+
+## 六、和原仓库的关系
+
+```
+D:\deepseek文件区\manju        正在用的版本，一行没改
+D:\deepseek文件区\manju-hybrid 复制出来做混血实验（本目录）
+```
+
+**先在这里验证，跑通且值得再合回主仓库；不合就直接丢，主仓库不受影响。**
