@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """全面测试男声，为林越选最佳音色。"""
+import os
 import base64
 import json
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8')
 
-TOKEN = 'REDACTED_VOLC_TTS_TOKEN'
+TOKEN = os.environ.get('VOLC_TTS_TOKEN', '')
 URL = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
 OUT = Path(r'D:\deepseek文件区\manju\_tts_男声全集')
 OUT.mkdir(exist_ok=True)

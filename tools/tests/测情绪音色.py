@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """测试火山 2.0 各音色的情绪表现 + emotion 参数。"""
+import os
 import base64
 import json
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8')
 
-TOKEN = 'REDACTED_VOLC_TTS_TOKEN'
+TOKEN = os.environ.get('VOLC_TTS_TOKEN', '')
 URL = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
 OUT = Path(r'D:\deepseek文件区\manju\_tts_compare')
 OUT.mkdir(exist_ok=True)

@@ -5,6 +5,7 @@
     同一参数调用 3 次，看大小波动范围
     不同情绪调用 2 次，看是否超出波动范围
 """
+import os
 import base64
 import json
 import statistics
@@ -16,7 +17,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8')
 
-TOKEN = 'REDACTED_VOLC_TTS_TOKEN'
+TOKEN = os.environ.get('VOLC_TTS_TOKEN', '')
 URL = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
 OUT = Path(r'D:\deepseek文件区\manju\_tts_统计')
 OUT.mkdir(exist_ok=True)

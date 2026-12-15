@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """测试正确的音色 + Resource ID 组合。"""
+import os
 import base64
 import json
 import sys
@@ -9,7 +10,7 @@ import uuid
 
 sys.stdout.reconfigure(encoding='utf-8')
 
-TOKEN = 'REDACTED_VOLC_TTS_TOKEN'
+TOKEN = os.environ.get('VOLC_TTS_TOKEN', '')
 URL = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
 
 # 音色 → Resource ID 映射

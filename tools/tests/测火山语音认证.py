@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """测试火山语音：试多种认证组合，找出能用的。"""
+import os
 import base64
 import json
 import sys
@@ -12,7 +13,7 @@ sys.path.insert(0, r'D:\deepseek文件区\manju\src')
 
 from manju import config
 
-TOKEN = 'REDACTED_VOLC_TTS_TOKEN'
+TOKEN = os.environ.get('VOLC_TTS_TOKEN', '')
 ARK_KEY = getattr(config, 'ARK_API_KEY', '')
 
 print("=" * 72)
