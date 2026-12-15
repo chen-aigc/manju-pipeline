@@ -8,7 +8,7 @@ sys.path.insert(0, r'D:\deepseek文件区\manju\src')
 import os
 from pathlib import Path
 
-os.environ['VOLC_TTS_TOKEN'] = 'REDACTED_VOLC_TTS_TOKEN'
+    # 密钥已移除：VOLC_TTS_TOKEN 从环境变量 / .env 读取，不再写死在脚本里
 
 from manju.plugins.tts.ark import ArkTTS, EMOTIONS, VOICES
 

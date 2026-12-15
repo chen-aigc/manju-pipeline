@@ -3,6 +3,7 @@
 import base64
 import json
 import sys
+import os
 import urllib.error
 import urllib.request
 import uuid
@@ -12,7 +13,7 @@ sys.path.insert(0, r'D:\deepseek文件区\manju\src')
 
 from manju import config
 
-TOKEN = 'REDACTED_VOLC_TTS_TOKEN'
+TOKEN = os.environ.get('VOLC_TTS_TOKEN', '')
 ARK_KEY = getattr(config, 'ARK_API_KEY', '')
 
 print("=" * 72)

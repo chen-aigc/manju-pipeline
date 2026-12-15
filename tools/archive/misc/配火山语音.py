@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """配置火山语音并测试完整插件。"""
+import os
 import io
 import sys
 
 sys.stdout.reconfigure(encoding='utf-8')
 
 ENV = r'D:\deepseek文件区\manju\.env'
-TOKEN = 'REDACTED_VOLC_TTS_TOKEN'
+TOKEN = os.environ.get('VOLC_TTS_TOKEN', '')
 
 lines = io.open(ENV, encoding='utf-8').read().split('\n')
 

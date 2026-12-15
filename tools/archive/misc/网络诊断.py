@@ -15,6 +15,7 @@
 
 依赖：仅标准库（tkinter / socket / threading / uuid / hashlib）
 """
+import os
 import argparse
 import hashlib
 import json
