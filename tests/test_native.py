@@ -79,7 +79,7 @@ def test_native_json_contract(tmp_path):
 
 
 def test_xxh64_selftest_vectors():
-    """XXH64 必须对得上 python-xxhash 的权威值（红队要求的标准向量）。"""
+    """XXH64 必须对得上 python-xxhash 的权威值（对照标准向量）。"""
     import subprocess
 
     exe = native.find_binary()

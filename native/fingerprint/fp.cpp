@@ -285,7 +285,7 @@ static std::string to_hex(uint64_t v) {
     return std::string(buf);
 }
 
-// 自检：用 python-xxhash 的权威值校验 XXH64 实现（红队要求的标准向量）。
+// 自检：用 python-xxhash 的权威值校验 XXH64 实现（对照标准向量）。
 static uint64_t hash_buffer(const std::string& s) {
     Xxh64 hx;
     hx.update(reinterpret_cast<const uint8_t*>(s.data()), s.size());

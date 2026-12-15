@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """原生指纹 vs Python：**同一算法**（XXH64）对比，避免拿不同算法充数。
 
-红队指出的问题：旧版拿 C++ XXH64 比 Python blake2b，算法成本本来就差一档，
+对比测试发现：旧版拿 C++ XXH64 比 Python blake2b，算法成本本来就差一档，
 18x 里有多少是语言、多少是算法没拆开。这里两边都用 XXH64（Python 用
 python-xxhash 的 C 实现，所以差异来自「遍历/IO/并发」，不是算法）。
 
