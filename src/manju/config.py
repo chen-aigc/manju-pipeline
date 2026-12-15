@@ -232,6 +232,17 @@ DASHSCOPE_API_KEY = env("DASHSCOPE_API_KEY", "")
 DASHSCOPE_BASE_URL = env("DASHSCOPE_BASE_URL", "")
 MOONSHOT_API_KEY = env("MOONSHOT_API_KEY", "")
 MOONSHOT_BASE_URL = env("MOONSHOT_BASE_URL", "")
+
+# 狼人杀跨模型对局用的各家官方渠道（OpenAI 兼容）。不配不影响主链路。
+# base 给默认值，用户只需在 .env 填对应 KEY。
+DASHSCOPE_BASE_URL = env("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
+MOONSHOT_BASE_URL = env("MOONSHOT_BASE_URL", "https://api.moonshot.cn/v1")
+GLM_API_KEY = env("GLM_API_KEY", "")
+GLM_BASE_URL = env("GLM_BASE_URL", "https://open.bigmodel.cn/api/paas/v4")
+MINIMAX_API_KEY = env("MINIMAX_API_KEY", "")
+MINIMAX_BASE_URL = env("MINIMAX_BASE_URL", "https://api.minimaxi.com/v1")
+MIMO_API_KEY = env("MIMO_API_KEY", "")
+MIMO_BASE_URL = env("MIMO_BASE_URL", "https://api.xiaomimimo.com/v1")
 ZHIPU_API_KEY = env("ZHIPU_API_KEY", "")
 ZHIPU_BASE_URL = env("ZHIPU_BASE_URL", "")
 ARK_API_KEY = env("ARK_API_KEY", "")

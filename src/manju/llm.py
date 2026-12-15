@@ -203,14 +203,22 @@ def _post(url, payload, api_key, timeout):
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
-def chat(messages, temperature=0.8, max_tokens=None, json_mode=True, retries=3):
-    """调用大模型，返回 (内容文本, usage)。"""
-    if not config.LLM_API_KEY:
+def chat(messages, temperature=0.8, max_tokens=None, json_mode=True, retries=3,
+         model=None, base_url=None, api_key=None):
+    """调用大模型，返回 (内容文本, usage)。
+
+    model / base_url / api_key 可覆盖全局配置（默认 None = 用 config 里的）：
+    狼人杀跨模型对局时，每个玩家要调不同厂商的模型，走的就是这三个参数。
+    """
+    base = (base_url or config.LLM_BASE_URL).rstrip("/")
+    key = api_key if api_key is not None else config.LLM_API_KEY
+    mdl = model or config.LLM_MODEL
+    if not key:
         raise LLMError("未配置 LLM_API_KEY，请先在 .env 里填写")
 
-    url = config.LLM_BASE_URL.rstrip("/") + "/chat/completions"
+    url = base + "/chat/completions"
     payload = {
-        "model": config.LLM_MODEL,
+        "model": mdl,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens or config.LLM_MAX_TOKENS,
@@ -222,8 +230,11 @@ def chat(messages, temperature=0.8, max_tokens=None, json_mode=True, retries=3):
     last_err = None
     for attempt in range(1, retries + 1):
         try:
-            data = _post(url, payload, config.LLM_API_KEY, config.LLM_TIMEOUT)
-            content = data["choices"][0]["message"]["content"]
+            data = _post(url, payload, key, config.LLM_TIMEOUT)
+            # 有些模型（如 Kimi-K3）只回 reasoning_content，content 为空甚至缺失：
+            # 缺字段时按空串处理（引擎会重试），不能直接 KeyError 把整局打断
+            msg = (data.get("choices") or [{}])[0].get("message") or {}
+            content = msg.get("content") or ""
             usage = data.get("usage") or {}
             return content, usage
         except urllib.error.HTTPError as exc:
@@ -233,6 +244,11 @@ def chat(messages, temperature=0.8, max_tokens=None, json_mode=True, retries=3):
             except Exception:  # noqa: BLE001
                 pass
             last_err = f"HTTP {exc.code}：{detail[:200]}"
+            # 有的模型（Kimi-K3）只允许 temperature=1：把参数改对再试，不算失败
+            if (exc.code == 400 and "temperature" in detail
+                    and payload.get("temperature") != 1):
+                payload["temperature"] = 1
+                continue
             # 4xx（除 429）不重试
             if 400 <= exc.code < 500 and exc.code != 429:
                 raise LLMError(last_err)

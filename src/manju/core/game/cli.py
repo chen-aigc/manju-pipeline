@@ -63,13 +63,89 @@ def build_config(n_players):
                       n_seer=n_seer, n_witch=n_witch)
 
 
-def make_players(config, model_tag="", cache=None, traj=None):
+def parse_model_specs(spec):
+    """解析 --models：逗号分隔的 provider:model（裸 model 则用全局配置）。
+
+    provider 映射：
+        ark       火山方舟（ARK_BASE_URL + ARK_API_KEY）——豆包 / DeepSeek / GLM / Kimi / Qwen 都有
+        deepseek  DeepSeek 官方（LLM_BASE_URL + LLM_API_KEY）
+        mimo      Xiaomi MiMo 官方（MIMO_BASE_URL + MIMO_API_KEY）
+        kimi      Moonshot 官方（MOONSHOT_BASE_URL + MOONSHOT_API_KEY）
+        glm       智谱官方（GLM_BASE_URL + GLM_API_KEY）
+        qwen      阿里云百炼通义（DASHSCOPE_BASE_URL + DASHSCOPE_API_KEY）
+        bailian   阿里云百炼上托管的其它家模型（如 glm-5.3，同一把 DASHSCOPE key）
+        minimax   MiniMax 官方（MINIMAX_BASE_URL + MINIMAX_API_KEY）
+        其他/省略  用全局配置的模型
+    """
+    from ... import config
+
+    out = []
+    for raw in (spec or "").split(","):
+        item = raw.strip()
+        if not item:
+            continue
+        if ":" in item:
+            provider, model = item.split(":", 1)
+        else:
+            provider, model = "default", item
+        provider = provider.lower()
+        if provider == "ark":
+            out.append({"model": model, "base_url": config.ARK_BASE_URL,
+                        "api_key": config.ARK_API_KEY, "tag": "ark:" + model})
+        elif provider == "deepseek":
+            out.append({"model": model, "base_url": config.LLM_BASE_URL,
+                        "api_key": config.LLM_API_KEY, "tag": "deepseek:" + model})
+        elif provider == "mimo":
+            out.append({"model": model, "base_url": config.MIMO_BASE_URL,
+                        "api_key": config.MIMO_API_KEY, "tag": "mimo:" + model})
+        elif provider == "kimi":
+            out.append({"model": model, "base_url": config.MOONSHOT_BASE_URL,
+                        "api_key": config.MOONSHOT_API_KEY, "tag": "kimi:" + model})
+        elif provider == "glm":
+            out.append({"model": model, "base_url": config.GLM_BASE_URL,
+                        "api_key": config.GLM_API_KEY, "tag": "glm:" + model})
+        elif provider == "qwen":
+            out.append({"model": model, "base_url": config.DASHSCOPE_BASE_URL,
+                        "api_key": config.DASHSCOPE_API_KEY, "tag": "qwen:" + model})
+        elif provider == "minimax":
+            out.append({"model": model, "base_url": config.MINIMAX_BASE_URL,
+                        "api_key": config.MINIMAX_API_KEY, "tag": "minimax:" + model})
+        elif provider == "bailian":
+            # 阿里云百炼官方托管（GLM-5.3 等在百炼上的模型走这个；不是聚合转售）
+            out.append({"model": model, "base_url": config.DASHSCOPE_BASE_URL,
+                        "api_key": config.DASHSCOPE_API_KEY, "tag": "bailian:" + model})
+        elif provider == "openai":
+            out.append({"model": model,
+                        "base_url": getattr(config, "OPENAI_BASE_URL", ""),
+                        "api_key": getattr(config, "OPENAI_API_KEY", ""),
+                        "tag": "openai:" + model})
+        else:
+            out.append({"model": None if model == "default" else model,
+                        "base_url": None, "api_key": None, "tag": model})
+    return out
+
+
+def make_players(config, model_tag="", cache=None, traj=None, models=None):
+    """创建玩家。
+
+    models：可选，按座位顺序给每个玩家一份模型配置
+        [{"model": "...", "base_url": "...", "api_key": "...", "tag": "..."}]
+    不传 = 所有玩家用全局 config 的模型（旧行为）。
+    """
     names = [f"玩家{i}" for i in range(1, config.total + 1)]
-    return [AIPlayer(i, name, model_tag=model_tag, cache=cache, traj=traj)
-            for i, name in enumerate(names, 1)]
+    out = []
+    for i, name in enumerate(names, 1):
+        m = models[(i - 1) % len(models)] if models else None
+        if m:
+            out.append(AIPlayer(i, name, model_tag=m.get("tag", m.get("model", "")),
+                                cache=cache, traj=traj, model=m.get("model"),
+                                base_url=m.get("base_url"), api_key=m.get("api_key")))
+        else:
+            out.append(AIPlayer(i, name, model_tag=model_tag, cache=cache, traj=traj))
+    return out
 
 
-def run_one(config, seed, verbose, cache_dir="", traj_dir=""):
+def run_one(config, seed, verbose, cache_dir="", traj_dir="", models=None):
     """跑一局。
 
     cache_dir 给定时，每局的决策结果按种子落盘（logs/cache/game_<seed>.jsonl）；
@@ -80,7 +156,7 @@ def run_one(config, seed, verbose, cache_dir="", traj_dir=""):
 
     cache = ActionCache(Path(cache_dir) / f"game_{seed}.jsonl") if cache_dir else None
     traj = Trajectory(Path(traj_dir) / f"game_{seed}.jsonl") if traj_dir else None
-    players = make_players(config, cache=cache, traj=traj)
+    players = make_players(config, cache=cache, traj=traj, models=models)
     runner = GameRunner(players, config, seeder=seed, verbose=verbose)
     t0 = time.time()
     game = runner.run()
@@ -99,6 +175,13 @@ def run_one(config, seed, verbose, cache_dir="", traj_dir=""):
         "cache_hits": hits,
         "elapsed": round(time.time() - t0, 1),
         "roles": {p.name: p.role.value for p in game.players.values()},
+        "aborted": getattr(runner, "abort_reason", ""),
+        "models": {p.name: p.model_tag for p in players},
+        "player_stats": {p.name: {"model": p.model_tag, "calls": p.call_count,
+                                  "tokens": p.total_tokens,
+                                  "cache_hits": p.cache_hits,
+                                  "errors": bool(p.last_error)}
+                         for p in players},
         "history": getattr(runner, "log", []),
     }
 
@@ -121,9 +204,13 @@ def main(argv=None):
                     help="动作缓存目录：同种子重跑会全命中缓存（零模型调用、可复现）")
     ap.add_argument("--traj-dir", default="",
                     help="轨迹日志目录：每次决策写一行 JSONL（agent trace 风格）")
+    ap.add_argument("--models", default="",
+                    help="跨模型对局：逗号分隔 provider:model（如 ark:doubao-seed-2-1-pro-260915,"
+                         "ark:kimi-k3-1-pro-261024）；按座位循环分配，不传=全部用全局模型")
     args = ap.parse_args(argv)
 
     config = build_config(args.players)
+    models = parse_model_specs(args.models)
 
     print("=" * 60)
     print("多 AI 博弈 · 狼人杀")
@@ -136,9 +223,12 @@ def main(argv=None):
             None if args.games > 1 else 42)
         if args.games > 1:
             print("\n########## 第 %d 局 ##########" % (i + 1))
+        # 跨模型：每局把模型顺序循环一格，长期看各模型拿到的角色更均衡
+        game_models = (models[i % len(models):] + models[:i % len(models)]) if models else None
         r = run_one(config, seed if seed is not None else (i + 100),
                     verbose=not args.quiet,
-                    cache_dir=args.cache_dir, traj_dir=args.traj_dir)
+                    cache_dir=args.cache_dir, traj_dir=args.traj_dir,
+                    models=game_models)
         results.append(r)
         print(f'\n结果：{r["winner"]}（{r["days"]} 天，{r["calls"]} 次调用，{r["tokens"]} tokens，{r["elapsed"]:.1f} 秒）')
 

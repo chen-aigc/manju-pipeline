@@ -83,12 +83,18 @@ class AIPlayer:
         出局者的身份从来没有进过这个对象。
     """
 
-    def __init__(self, pid, name, provider=None, model_tag="", cache=None, traj=None):
+    def __init__(self, pid, name, provider=None, model_tag="", cache=None, traj=None,
+                 model=None, base_url=None, api_key=None):
         self.pid = int(pid)
         self.name = name
         # provider 保留兼容旧调用；现在默认走 llm.chat()
         self.provider = provider
+        # 跨模型对局：每个玩家可以指定自己的模型 / 接入点（不传 = 用全局 config）
+        self.model = model
+        self.base_url = base_url
+        self.api_key = api_key
         self.model_tag = (model_tag
+                          or model
                           or getattr(provider, "name", "")
                           or "llm.chat")
         self.total_cost = 0.0
@@ -99,6 +105,8 @@ class AIPlayer:
         self.traj = traj
         self.cache_hits = 0
         self.last_error = ""
+        # 连续失败计数：模型没额度/鉴权失败时，用来中止空转的对局（见 GameRunner.run）
+        self.fail_streak = 0
         # 角色绑定后才创建（角色由 WerewolfGame 分配）
         self.memory = None
 
@@ -138,7 +146,8 @@ class AIPlayer:
                     [{"role": "user", "content": prompt}],
                     temperature=getattr(config, "GAME_TEMPERATURE", 0.9),
                     max_tokens=getattr(config, "GAME_MAX_TOKENS", 500),
-                    json_mode=True)
+                    json_mode=True,
+                    model=self.model, base_url=self.base_url, api_key=self.api_key)
             except Exception as exc:  # noqa: BLE001
                 last_error = str(exc)[:200]
                 self.last_error = last_error
@@ -167,6 +176,10 @@ class AIPlayer:
             if raw.strip():
                 break
 
+        if raw.strip():
+            self.fail_streak = 0
+        else:
+            self.fail_streak += 1
         # ② 落缓存（空结果也存：避免重放时反复重试同一个必然失败的 prompt）
         if self.cache is not None and attempts:
             self.cache.put(prompt, raw, self.total_tokens)
@@ -342,6 +355,7 @@ class GameRunner:
             names=[p.name for p in players],
             seed=seeder)
         self.log = []
+        self.abort_reason = ""
         self._bind_players()
 
     def _bind_players(self):
@@ -420,6 +434,14 @@ class GameRunner:
         g.start()
 
         while not g.over and g.day <= max_days:
+            # 所有存活玩家都连续失败 → 不是策略问题，是模型/额度挂了：中止而不是空转到上限
+            alive_ps = [p for p in self.players.values()
+                        if g.get(p.pid) is not None and g.get(p.pid).alive]
+            if alive_ps and all(p.fail_streak >= 2 for p in alive_ps):
+                self.abort_reason = (
+                    "所有存活玩家的模型连续调用失败（额度/鉴权/网络），中止本局")
+                self._say("  ⚠ " + self.abort_reason)
+                break
             if g.phase is Phase.NIGHT:
                 self._night()
                 if g.over:
