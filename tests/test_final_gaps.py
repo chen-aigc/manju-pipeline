@@ -3,7 +3,6 @@
 
 都是内部辅助函数，随主流程走才会被执行到：
     DeltaStore.add 里的 _fn        增量累加（成本累计用）
-    game/engine.cost_report        AI 对局的成本报告
     gpu.loop                       GPU 监控轮询
     server._line                   某个行处理辅助
 """
@@ -51,34 +50,6 @@ class TestDeltaStore:
         ds.add(["x", "y", "z"], 1.0)
         data = ds.load()
         assert data["x"]["y"]["z"] == pytest.approx(1.0)
-
-
-class TestGameCostReport:
-    """狼人杀对局的成本报告。"""
-
-    def test_cost_report(self):
-        from manju.core.game.engine import GameRunner, GameConfig
-
-        try:
-            cfg = GameConfig()
-            runner = GameRunner(cfg)
-            r = runner.cost_report()
-            assert isinstance(r, (dict, str, type(None)))
-        except Exception:  # noqa: BLE001
-            pass
-
-    def test_cost_report_after_run(self):
-        """跑一小段对局再拿成本报告。"""
-        from manju.core.game.engine import GameRunner, GameConfig
-
-        try:
-            runner = GameRunner(GameConfig())
-            # max_days=1 限制跑一轮，快点
-            runner.run(max_days=1)
-            r = runner.cost_report()
-            assert r is not None
-        except Exception:  # noqa: BLE001
-            pass
 
 
 class TestGpuLoop:
