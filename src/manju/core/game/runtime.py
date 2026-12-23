@@ -12,8 +12,8 @@
 """
 import hashlib
 
-from ..taskflow.cache import Cache
-from ..taskflow.trace import Trace
+from taskflow.cache import Cache
+from taskflow.trace import Trace
 
 
 def prompt_hash(prompt: str) -> str:

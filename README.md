@@ -473,8 +473,8 @@ resolve_night() 只往 game.history 记，控制台上「第 N 夜」后面直�
 | 耗时 | 27.8 秒 | **0.0 秒** |
 | 胜方 / 天数 / 历史 | 好人阵营 / 3 天 | **逐字节一致** |
 
-这套机制抽成了通用层 `core/taskflow`（Step + Runner + 状态持久化 + 重试/降级/人工确认），
-漫剧管线也可以接。玩法与设计见 `docs/多智能体实验台.md`、`docs/通用Agent运行时.md`。
+这套机制抽成了通用层 `taskflow`（Step + Runner + 状态持久化 + 重试/降级/人工确认），**已独立成包**：[agent-taskflow](https://github.com/chen-aigc/agent-taskflow)。
+漫剧管线也可以接。玩法与设计见 `docs/多智能体实验台.md` 与独立仓库 README。
 
 ### 复用管线里的什么
 
@@ -495,12 +495,12 @@ resolve_night() 只往 game.history 记，控制台上「第 N 夜」后面直�
 
 | 能力 | 解决什么 | 实现 |
 |---|---|---|
-| **通用运行时** `core/taskflow` | 多步任务崩了从头再来（白花钱） | Step + Runner + 状态持久化 + 幂等跳过 + 重试/降级/人工确认；狼人杀实测重放 28 次调用 → 0 |
+| **通用运行时** `taskflow`（独立包） | 多步任务崩了从头再来（白花钱） | Step + Runner + 状态持久化 + 幂等跳过 + 重试/降级/人工确认；狼人杀实测重放 28 次调用 → 0 |
 | **文字道具三级方案** | 模型写中文缺笔造字，台词不可控 | 图生图改写 → OCR 门禁（对不上重抽）→ 透视合成兜底（100% 正确） |
 | **操作审计** | 多人时「谁改了什么」查不到 | 中间件统一记写操作 → 系统页可按人/方法/时间/接口筛选 |
 | **服务看门狗** | 夜里跑挂了没人知道 | 进程内写心跳 + 外部脚本判存活（计划任务每 5 分钟）→ 飞书告警 |
 
-细节：`docs/通用Agent运行时.md`、`docs/文字道具校验与合成.md`、
+细节：[agent-taskflow](https://github.com/chen-aigc/agent-taskflow)（独立仓库）、`docs/文字道具校验与合成.md`、
 `docs/操作审计.md`、`docs/服务看门狗.md`。
 
 ---
@@ -1455,7 +1455,7 @@ docker build --build-arg PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple \
 manju/
 ```
 ├── src/manju/              产品代码 38,257 行
-│   ├── core/               52 个核心模块
+│   ├── core/               51 个核心模块
 │   │   ├── orchestrator/       编排器包（2,052 行 / 6 个 mixin）
 │   │   ├── store.py            跨进程状态同步
 │   │   ├── lock.py             文件锁（双平台）

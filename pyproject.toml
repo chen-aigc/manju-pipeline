@@ -24,6 +24,7 @@ keywords = ["ai", "video", "pipeline", "manju", "aigc"]
 
 # 运行依赖（和 requirements.txt 保持一致）
 dependencies = [
+    "agent-taskflow @ git+https://github.com/chen-aigc/agent-taskflow.git",
     "fastapi>=0.110",
     "uvicorn>=0.27",
     "pydantic>=2.5",

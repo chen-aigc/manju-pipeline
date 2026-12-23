@@ -40,3 +40,6 @@ numpy>=1.24
 # 之前镜像构建卡在 deb.debian.org 下载 Packages 索引上（9.6 MB 几分钟不动），
 # 加了这一行之后 Dockerfile 里就不需要 apt 了。
 imageio-ffmpeg>=0.5
+
+# ---- 独立包：通用 Agent 运行时（已拆出本仓库）----
+agent-taskflow @ git+https://github.com/chen-aigc/agent-taskflow.git
