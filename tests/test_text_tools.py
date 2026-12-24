@@ -74,11 +74,15 @@ def test_parse_quad_accepts_chinese_semicolon():
 
 
 def test_handwrite_mask_shape_and_ink():
+    import pytest
     from 文字道具合成 import handwrite_mask
 
     quad = np.array([[0, 0], [400, 0], [400, 120], [0, 120]], dtype="float32")
-    mask, (w, h) = handwrite_mask("明天老地方见", quad, "", seed=1,
-                                  line_hint=(400, 100, 7), jitter=0.5)
+    try:
+        mask, (w, h) = handwrite_mask("明天老地方见", quad, "", seed=1,
+                                      line_hint=(400, 100, 7), jitter=0.5)
+    except SystemExit as exc:  # CI（Linux）没有 Windows 中文字体 → 这条只测字体无关的几何
+        pytest.skip("环境没有可用中文字体：%s" % exc)
     assert (w, h) == (400, 120)
     assert mask.shape == (120, 400)
     assert 0.0 < mask.max() <= 1.0
