@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-R = Path(r"D:\deepseek文件区\manju")
+R = Path(__file__).resolve().parent.parent
 DOC = R / "docs/脚本使用说明.md"
 
 

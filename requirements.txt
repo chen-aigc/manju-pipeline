@@ -34,6 +34,9 @@ python-docx>=1.0,<2.0
 # ---- 数值计算（音频处理、画面统计）----
 numpy>=1.24
 
+# ---- 图像（文字校验/合成、人脸校验用 cv2）----
+opencv-python-headless>=4.8,<5.0
+
 # ---- 视频处理 ----
 # imageio-ffmpeg 自带一份 ffmpeg 二进制（约 25 MB），
 # 装完 tts.ffmpeg_path() 就能直接拿到，不用在镜像里 apt-get 装系统 ffmpeg。

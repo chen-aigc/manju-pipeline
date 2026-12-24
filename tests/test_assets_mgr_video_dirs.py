@@ -26,9 +26,8 @@ from manju.core.assets_mgr import (AssetInventory, AssetReplacer,
                                    find_video, video_dirs)
 
 # 一个真实可用的 mp4（项目里有现成的校验通过的片段）
-_REAL_MP4 = Path(
-    r"D:\deepseek文件区\manju\projects\断剑月白\chapter_001"
-    r"\videos_v2\shot_01.mp4")
+_REAL_MP4 = (Path(__file__).resolve().parent.parent / "projects" / "断剑月白" /
+              "chapter_001" / "videos_v2" / "shot_01.mp4")
 
 
 def _need_real():

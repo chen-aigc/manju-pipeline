@@ -25,7 +25,7 @@ def best_encoder():
                            capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=30)
         text = r.stdout or ""
-        if config.USE_NVENC and "h264_nvenc" in text:
+        if config.USE_NVENC and "h264_nvenc" in text and _nvenc_usable(exe):
             _encoder_cache = "h264_nvenc"
         elif "libx264" in text:
             _encoder_cache = "libx264"
@@ -34,6 +34,22 @@ def best_encoder():
     except Exception:  # noqa: BLE001
         _encoder_cache = "libx264"
     return _encoder_cache
+
+
+def _nvenc_usable(exe):
+    """光看 `-encoders` 列表不够：ffmpeg 带 nvenc 不代表这台机器有能用的 NVIDIA 卡/驱动。
+    GitHub Actions 的 runner 就是「列表里有、实际一跑就失败」（Could not open encoder）。
+    试编 3 帧，失败就老老实实用 libx264。"""
+    try:
+        r = subprocess.run(
+            [exe, "-hide_banner", "-loglevel", "error",
+             "-f", "lavfi", "-i", "nullsrc=s=256x256:d=0.2",
+             "-frames:v", "3", "-c:v", "h264_nvenc", "-f", "null", "-"],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=20)
+        return r.returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _run(cmd, timeout=600):
