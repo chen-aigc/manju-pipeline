@@ -17,6 +17,7 @@
     POST /api/settings          改配置
     GET  /media/{path}          视频/图片（支持 Range）
 """
+import logging
 import threading
 import time
 from pathlib import Path
@@ -30,6 +31,35 @@ from ..core.auth import auth
 from .paths import STATIC_DIR
 from .paths import projects_dir
 from .deps import client_token as _client_token  # noqa: E402
+
+class _ClientDisconnectNoiseFilter(logging.Filter):
+    """过滤 Windows 上「客户端中途断开视频流」产生的 asyncio 刷屏 traceback。
+
+    典型场景：浏览器拖视频进度条 / 切走页面 / 关标签页 → /media 的 Range 流被对端 RST，
+    asyncio 在 _ProactorBasePipeTransport._call_connection_lost 里抛
+    ConnectionResetError [WinError 10054]，并把整段堆栈按 ERROR 打出。
+    这是客户端主动断开，不是服务端故障；从 asyncio logger 里滤掉它，其它异常照常输出。
+    """
+
+    def filter(self, record):
+        """丢掉客户端断连这一类的 asyncio 日志记录。"""
+        exc = record.exc_info[1] if record.exc_info else None
+        if isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+            return False
+        msg = record.getMessage()
+        if "_call_connection_lost" in msg or "_ProactorBasePipeTransport" in msg:
+            return False
+        return True
+
+
+def _install_client_disconnect_filter():
+    """把断连噪声过滤器挂到 asyncio logger 上（重复 import 不重复挂）。"""
+    lg = logging.getLogger("asyncio")
+    if not any(isinstance(f, _ClientDisconnectNoiseFilter) for f in lg.filters):
+        lg.addFilter(_ClientDisconnectNoiseFilter())
+
+
+_install_client_disconnect_filter()
 
 app = FastAPI(title="漫剧工厂", docs_url="/api/docs")
 
