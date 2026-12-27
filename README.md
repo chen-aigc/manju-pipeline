@@ -8,12 +8,12 @@
 
 | 分支 | 定位 | 有什么 |
 |---|---|---|
-| **main**（默认） | 主线稳定版 | 原管线 + 跨模型狼人杀（--models，每个座位可指定不同厂商模型） |
+| **main**（默认） | 主线稳定版 | 原管线（多 AI 狼人杀已拆为独立仓库 `agent-werewolf`） |
 | **hybrid** | 混血架构实验分支 | 原管线 + Go 调度服务 + C++ 指纹/向量库 + 前端容灾 + 两仓清单 + 前后端架构图 |
 
 - 两个分支共用同一套原管线（9 段 / 54 个插件实现 / 18 页管理台 / 140 个接口）
 - 想看「Python + Go + C++ 三层怎么分工」→ 切到 hybrid 分支（git checkout hybrid 或 GitHub 上切换）
-- main 不含 Go/C++ 混血层；hybrid 是 12-13 的快照，已移除旧的单机狼人杀（main 上后来的跨模型狼人杀不在 hybrid）
+- main 不含 Go/C++ 混血层；hybrid 是 12-13 的快照，里面拆出前的旧狼人杀已移除；多 AI 狼人杀实验台独立在仓库 `agent-werewolf`（https://github.com/chen-aigc/agent-werewolf）
 
 ---
 
