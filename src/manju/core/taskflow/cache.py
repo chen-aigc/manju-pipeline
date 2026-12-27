@@ -51,7 +51,7 @@ class Cache:
                 row = json.loads(line)
             except Exception:  # noqa: BLE001  崩溃时的半行，跳过
                 continue
-            # 兼容旧格式（{"h": 指纹, "r": 结果}）：早期狼人杀缓存就是这么存的，
+            # 兼容旧格式（{"h": 指纹, "r": 结果}）：早期缓存就是这么存的，
             # 不兼容的话升级后旧缓存全失效，重放会白花钱。
             if "k" in row:
                 self.data[row["k"]] = row

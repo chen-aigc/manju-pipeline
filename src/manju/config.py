@@ -356,12 +356,6 @@ CLUSTER_AUDIT_MIN_GROUP = int(env("CLUSTER_AUDIT_MIN_GROUP", "3"))
 # 防止「一整组图都很差时，相对判断挑出相对好的那个」
 CLUSTER_AUDIT_FLOOR = float(env("CLUSTER_AUDIT_FLOOR", "0.75"))
 
-# ---- 多 AI 博弈（狼人杀）----
-# 温度调高一点：打牌需要一定的不可预测性，太确定会变成背套路
-GAME_TEMPERATURE = float(env("GAME_TEMPERATURE", "0.9"))
-# 单次发言/决策的 token 上限（发言只要 1-3 句，不需要长文本）
-GAME_MAX_TOKENS = int(env("GAME_MAX_TOKENS", "500"))
-
 # 记忆检索：开启后生成时按语义相关度挑摘要，而不是只取最近 N 条
 MEMORY_SEMANTIC_RETRIEVE = env(
     "MEMORY_SEMANTIC_RETRIEVE", "1").lower() not in ("0", "false", "off")

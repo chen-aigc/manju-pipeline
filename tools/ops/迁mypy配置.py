@@ -45,7 +45,6 @@ pretty = true
 # 只检查这两个目录（不查插件、工具、实验管线）
 files = ["src/manju/core", "src/manju/web"]
 exclude = [
-    "^src/manju/core/game/",
     "^src/manju/core/face_memory\\\\.py",
     "^src/manju/core/vector_mem\\\\.py",
     "^src/manju/core/visual_memory\\\\.py",

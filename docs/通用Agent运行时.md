@@ -111,14 +111,6 @@ r.run()                    # → done
 
 ## 八、怎么接现有业务
 
-### 狼人杀（已接）
-
-```
-game/runtime.py 是兼容层：ActionCache / Trajectory → 底层用 Cache / Trace
-game/engine.py 的 _ask：命中缓存直接返回、空返回重试一次
-cli.py --cache-dir：同一局重放 → 零调用、结果一致（实测 28 次调用 → 0）
-```
-
 ### 漫剧管线（下一步）
 
 ```

@@ -111,7 +111,7 @@ def main():
         if j < len(ps):
             set_text(ps[j],
                      "· 交付形态：输入 3000–8000 字小说 → 一集成片（1080p）+ 标准化素材包；"
-                     "附加 3D 场景渲染（Blender）/ 电台节目 / 多 Agent 狼人杀沙盒")
+                     "附加 3D 场景渲染（Blender）/ 电台节目")
             drop(ps[i_bound])
             print("  ✅ 能力边界并入一行（去掉标题）")
 
