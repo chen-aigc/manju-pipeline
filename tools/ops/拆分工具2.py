@@ -2,7 +2,7 @@
 # [已归档] 本脚本操作的历史副本目录（manju_split2/manju_refactor/it-monitor-fix）已归档到
 #   D:\deepseek文件区\_旧项目归档_20270102\（bundle/diff/zip），原目录已移除；当前主线不依赖本脚本。
 #   如需运行：先按归档 README 恢复对应目录，或把脚本内路径改成你的目录。
-"""拆分工具（在副本 manju_split2 里用）。
+"""拆分工具（在副本 manju_split2 里用；该副本已归档到 `_旧项目归档_20270102`）。
 
 和上一轮拆 server.py 的 tools/ops/重构工具.py 相比，多两件事：
     1. split_routes_by_prefix：按 URL 前缀把路由分到不同模块（一次生成多个文件）
