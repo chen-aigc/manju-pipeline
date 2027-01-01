@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+# [已归档] 本脚本操作的历史副本目录（manju_split2/manju_refactor/it-monitor-fix）已归档到
+#   D:\deepseek文件区\_旧项目归档_20270102\（bundle/diff/zip），原目录已移除；当前主线不依赖本脚本。
+#   如需运行：先按归档 README 恢复对应目录，或把脚本内路径改成你的目录。
 """拆分工具（在副本 manju_split2 里用）。
 
 和上一轮拆 server.py 的 tools/ops/重构工具.py 相比，多两件事：

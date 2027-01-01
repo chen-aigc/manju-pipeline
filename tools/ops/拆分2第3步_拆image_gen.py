@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+# [已归档] 本脚本操作的历史副本目录（manju_split2/manju_refactor/it-monitor-fix）已归档到
+#   D:\deepseek文件区\_旧项目归档_20270102\（bundle/diff/zip），原目录已移除；当前主线不依赖本脚本。
+#   如需运行：先按归档 README 恢复对应目录，或把脚本内路径改成你的目录。
 """拆分第 3 步：image_gen.py（1,822 行）→ image_gen/ 包（6 个模块）。
 
 为什么拆它：

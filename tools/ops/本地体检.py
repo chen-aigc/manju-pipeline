@@ -17,7 +17,7 @@ ROOTS = {
     "求职材料": Path(r"D:\deepseek文件区\求职材料"),
     "_evidence": Path(r"D:\deepseek文件区\_evidence"),
     "github-it-monitor": Path(r"D:\deepseek文件区\github-it-monitor"),
-    "it-monitor-fix": Path(r"D:\deepseek文件区\it-monitor-fix"),
+    "_旧项目归档_20270102": Path(r"D:\deepseek文件区\_旧项目归档_20270102"),
 }
 
 SKIP = {".git", "node_modules", ".venv", "__pycache__", "venv"}

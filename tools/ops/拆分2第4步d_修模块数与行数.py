@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+# [已归档] 本脚本操作的历史副本目录（manju_split2/manju_refactor/it-monitor-fix）已归档到
+#   D:\deepseek文件区\_旧项目归档_20270102\（bundle/diff/zip），原目录已移除；当前主线不依赖本脚本。
+#   如需运行：先按归档 README 恢复对应目录，或把脚本内路径改成你的目录。
 """拆分第 4 步收尾 2：把 core 模块数口径改成「文件 + 包」，并修 README 行数。
 
 三处要改：

@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+# [已归档] 本脚本操作的历史副本目录（manju_split2/manju_refactor/it-monitor-fix）已归档到
+#   D:\deepseek文件区\_旧项目归档_20270102\（bundle/diff/zip），原目录已移除；当前主线不依赖本脚本。
+#   如需运行：先按归档 README 恢复对应目录，或把脚本内路径改成你的目录。
 """第 4 步：把账本类路由（spend / usage / alerts）搬到 routers/ledger.py。
 
 为什么用「生成器」而不是手抄：
