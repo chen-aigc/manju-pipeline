@@ -133,9 +133,14 @@ def props_for_shot(shot, props_memory):
             continue
         seen.add(n)
         info = props_memory[n] or {}
+        # 兼容两套字段：prop_lib 自己写 appearance；memory.ensure_prop 写 appearance_en
+        appearance = (info.get("appearance")
+                      or info.get("appearance_en")
+                      or info.get("appearance_prompt")
+                      or "")
         out.append({
             "name": n,
-            "appearance": str(info.get("appearance") or "").strip(),
+            "appearance": str(appearance).strip(),
         })
     return out
 
