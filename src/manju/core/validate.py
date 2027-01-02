@@ -65,6 +65,9 @@ def validate_name(name, what="名称"):
     if s.startswith("-"):
         return False, f"{what}不能以连字符开头"
 
+    if s.isdigit():
+        return False, f"{what}不能是纯数字"
+
     return True, ""
 
 
@@ -104,7 +107,11 @@ def validate_int(value, what="数值", lo=None, hi=None, default=None):
             return True, default
         return False, f"{what}必须是整数"
     if lo is not None and n < lo:
-        return False, f"{what}不能小于 {lo}" if default is None else (True, max(lo, n))
+        if default is None:
+            return False, f"{what}不能小于 {lo}"
+        return True, max(lo, n)
     if hi is not None and n > hi:
-        return False, f"{what}不能大于 {hi}" if default is None else (True, min(hi, n))
+        if default is None:
+            return False, f"{what}不能大于 {hi}"
+        return True, min(hi, n)
     return True, n
