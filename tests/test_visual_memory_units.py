@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """视觉特征记忆（core/visual_memory.py）单元测试。
 
 不加载真实 CLIP 模型：模型/处理器用假对象替代，图片用小 PNG，
@@ -6,6 +6,7 @@
 """
 import contextlib
 import json
+import sys
 import types
 from pathlib import Path
 
@@ -96,11 +97,11 @@ class TestPaths:
 class TestAvailableAndModel:
     def test_available(self, monkeypatch, tmp_path):
         # 缺 torch/transformers
-        monkeypatch.setitem(__import__("sys").modules, "torch", None)
-        monkeypatch.setitem(__import__("sys").modules, "transformers", None)
+        monkeypatch.setitem(sys.modules, "torch", None)
+        monkeypatch.setitem(sys.modules, "transformers", None)
         assert vm.available() is False
-        monkeypatch.setitem(__import__("sys").modules, "torch", types.ModuleType("torch"))
-        monkeypatch.setitem(__import__("sys").modules, "transformers", types.ModuleType("transformers"))
+        monkeypatch.setitem(sys.modules, "torch", types.ModuleType("torch"))
+        monkeypatch.setitem(sys.modules, "transformers", types.ModuleType("transformers"))
         monkeypatch.setattr(vm, "_local_model_path", lambda: None)
         assert vm.available() is False
         monkeypatch.setattr(vm, "_local_model_path", lambda: tmp_path)
@@ -114,6 +115,11 @@ class TestAvailableAndModel:
     def test_load_model_not_cached(self, monkeypatch):
         monkeypatch.setattr(vm, "_MODEL", None)
         monkeypatch.setattr(vm, "_local_model_path", lambda: None)
+        # CI 环境没有装 transformers：注入假模块，确保走到「模型未缓存」分支而不是 ImportError
+        fake = types.ModuleType("transformers")
+        fake.ChineseCLIPModel = None
+        fake.ChineseCLIPProcessor = None
+        monkeypatch.setitem(sys.modules, "transformers", fake)
         with pytest.raises(RuntimeError) as ei:
             vm._load_model()
         assert "未缓存" in str(ei.value)
@@ -138,7 +144,7 @@ class TestAvailableAndModel:
         mod = types.ModuleType("transformers")
         mod.ChineseCLIPModel = FakeModel
         mod.ChineseCLIPProcessor = FakeProc
-        monkeypatch.setitem(__import__("sys").modules, "transformers", mod)
+        monkeypatch.setitem(sys.modules, "transformers", mod)
         model, proc = vm._load_model()
         assert created["model"] == (str(tmp_path), True)
         assert created["proc"] == (str(tmp_path), True)
@@ -159,7 +165,7 @@ class TestImageVector:
         p = self._png(tmp_path)
         model = _FakeModel(_FakeTensor([[3.0, 4.0]]))
         proc = _FakeProc()
-        monkeypatch.setitem(__import__("sys").modules, "torch", _fake_torch())
+        monkeypatch.setitem(sys.modules, "torch", _fake_torch())
         monkeypatch.setattr(vm, "_load_model", lambda: (model, proc))
         vec = vm.image_vector(p)
         assert vec == pytest.approx([0.6, 0.8])
@@ -168,7 +174,7 @@ class TestImageVector:
 
     def test_pooler_output_and_tuple_output(self, monkeypatch, tmp_path):
         p = self._png(tmp_path)
-        monkeypatch.setitem(__import__("sys").modules, "torch", _fake_torch())
+        monkeypatch.setitem(sys.modules, "torch", _fake_torch())
         # 新版返回对象：取 pooler_output
         out_obj = types.SimpleNamespace(pooler_output=_FakeTensor([[6.0, 8.0]]))
         model = _FakeModel(out_obj)
