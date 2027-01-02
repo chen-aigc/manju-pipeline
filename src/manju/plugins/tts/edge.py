@@ -34,10 +34,15 @@ class EdgeTTS(TTSProvider):
             raise ProviderError("空文本", provider="edge", retryable=False)
 
         try:
-            _tts.synthesize(text, voice or _tts.voice_for("旁白"),
-                            out, rate=rate, pitch=pitch)
+            created = _tts.synthesize(text, voice or _tts.voice_for("旁白"),
+                                      out, rate=rate, pitch=pitch)
         except Exception as exc:  # noqa: BLE001
             raise ProviderError(f"配音失败：{exc}", provider="edge") from exc
+        # _tts.synthesize 对「只有标点」的文本会静默返回 None（不落盘），
+        # 不拦住就会返回一个指向不存在文件的 TTSResult。
+        if created is None:
+            raise ProviderError("配音失败：文本没有可朗读内容",
+                                provider="edge", retryable=False)
 
         dur = _tts.probe_duration(out)
         return TTSResult(Path(out), duration=dur, cost=Cost.zero(),

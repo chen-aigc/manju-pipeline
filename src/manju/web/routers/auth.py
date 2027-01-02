@@ -118,13 +118,13 @@ def users_create(payload: dict = Body(...)):
 
 @router.patch("/api/users/{name}")
 def users_update(name, payload: dict = Body(...)):
-    ok, msg = auth.update_user(
-        name,
-        role=payload.get("role"),
-        display=payload.get("display"),
-        disabled=payload.get("disabled"),
-        must_change=payload.get("must_change"),
-    )
+    # 只传请求里出现过的字段。老前端改角色时只发 {"role": ...}，
+    # 之前把其余字段按 None 一起传下去，会把 display/disabled 清掉。
+    fields = {}
+    for key in ("role", "display", "disabled", "must_change"):
+        if key in payload:
+            fields[key] = payload[key]
+    ok, msg = auth.update_user(name, **fields)
     if not ok:
         raise HTTPException(400, msg)
     return {"ok": True, "msg": msg}

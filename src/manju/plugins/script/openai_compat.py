@@ -117,7 +117,14 @@ class OpenAICompatScript(ScriptProvider):
                     {"role": "user", "content": "\n\n".join(user)}]
 
         text, usage = self._chat(messages)
-        data = llm._extract_json(text)
+        try:
+            data = llm._extract_json(text)
+        except Exception as exc:  # noqa: BLE001
+            # 模型没按 JSON 输出时也要按插件契约抛 ProviderError，
+            # 否则调用方只捕获 ProviderError 时会漏掉这次的失败。
+            raise ProviderError(
+                f"{self.name} 返回无法解析的 JSON：{str(exc)[:200]}",
+                provider=self.name) from exc
         if not data or not data.get("shots"):
             raise ProviderError(f"{self.name} 返回的 JSON 里没有 shots，模型：{self._model()}", provider=self.name)
 

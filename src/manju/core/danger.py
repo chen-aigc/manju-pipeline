@@ -338,6 +338,8 @@ class DangerManager:
 
     def history(self, limit=50):
         with self._lock:
+            if limit <= 0:
+                return []
             return list(reversed(self._history[-limit:]))
 
     def pending(self):

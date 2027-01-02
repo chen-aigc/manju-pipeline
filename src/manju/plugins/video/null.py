@@ -73,7 +73,7 @@ class ManualVideo(VideoProvider):
         if hit is not None:
             from ...core import atomic
             target = Path(out) if out else hit
-            if Path(out) != hit:
+            if target != hit:
                 atomic.atomic_copy(hit, target)
             return VideoResult(path=target, task_id="", pending=False,
                                duration=duration, cost=Cost.zero(),

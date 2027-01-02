@@ -84,7 +84,10 @@ class CloudVideoBase(VideoProvider):
             if not out:
                 return VideoResult(path=None, task_id=task_id, pending=False,
                                    duration=duration,
-                                   cost=self.cost_estimate(duration),
+                                   cost=Cost(self.cost_estimate(duration),
+                                             "unit_price",
+                                             {"per_sec": self.price_per_sec,
+                                              "seconds": duration}),
                                    elapsed=time.time() - t0)
             path = self._download(url, out)
             return VideoResult(path=path, task_id=task_id, pending=False,
