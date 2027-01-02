@@ -69,7 +69,7 @@ class TestDocsIndex:
         assert "自动生成" in text, "索引里要说明哪两份是自动生成的"
 
     def test_quick_start_section_exists(self):
-        """索引必须给「你是哪种人」的入口 —— 这是它存在的意义。"""
+        """索引必须提供按角色/场景与目标任务查找的入口。"""
         text = _text()
-        assert "30 秒" in text or "你是哪种人" in text
-        assert "按「我想干什么」找" in text or "我想…" in text
+        assert "30 秒" in text or "角色与场景定位" in text
+        assert "按目标任务查找" in text or "目标任务" in text

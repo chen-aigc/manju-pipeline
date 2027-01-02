@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""测试大量女声，找出你账号能用的。"""
+"""测试大量女声，筛选账号可用音色。"""
 import base64
 import json
 import sys
