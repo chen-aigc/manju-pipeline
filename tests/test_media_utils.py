@@ -3,9 +3,7 @@
 
 全部离线：图片用 PIL 现造的小图；ffmpeg/ffprobe/指纹相似度全部 mock。
 """
-import shutil
 import subprocess
-import time
 from pathlib import Path
 from types import SimpleNamespace
 

@@ -8,7 +8,6 @@ import os
 import time
 from pathlib import Path
 
-import pytest
 from PIL import Image
 
 from manju.core import char_views, story_state
@@ -111,7 +110,7 @@ class TestGetOrBuildSheet:
     def test_fewer_views_and_cache_rebuild(self, tmp_path):
         assert char_views.get_or_build_sheet(tmp_path, "月白") is None
         a = _img(tmp_path / "月白_front.png")
-        b = _img(tmp_path / "月白_side.png")
+        _img(tmp_path / "月白_side.png")
         out = char_views.get_or_build_sheet(tmp_path, "月白")
         assert out == tmp_path / "月白_sheet.png" and out.exists()
         # 缓存命中：返回同一文件
