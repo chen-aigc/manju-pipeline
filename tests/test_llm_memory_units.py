@@ -7,7 +7,6 @@ import io
 import json
 import urllib.error
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
