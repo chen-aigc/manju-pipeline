@@ -185,8 +185,9 @@ def prepare_workdir(chapter_dir, project_root=None):
     bad = []
     if chapter_dir.exists():
         _, bad = integrity.scan(chapter_dir)
-        for path, reason in bad:
-            dest = atomic.quarantine(path, chapter_dir)
-            bad[-1] = (path, reason, dest)
+    quarantined = []
+    for path, reason in bad:
+        dest = atomic.quarantine(path, chapter_dir)
+        quarantined.append((path, reason, dest))
 
-    return {"tmp_removed": removed, "quarantined": bad}
+    return {"tmp_removed": removed, "quarantined": quarantined}
