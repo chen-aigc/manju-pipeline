@@ -73,7 +73,7 @@ docker compose up -d          # 起服务
 
 ---
 
-> 36,544 行 Python ｜ 10 类 AI 能力 54 个实现 ｜ 140 个 REST 接口（122 个路径） ｜ 18 个管理页面 ｜ 1976 个自动化测试（83% 覆盖，2027-01-02 补测后复测）
+> 36,454 行 Python ｜ 10 类 AI 能力 54 个实现 ｜ 140 个 REST 接口（122 个路径） ｜ 18 个管理页面 ｜ 1976 个自动化测试（83% 覆盖，2027-01-02 补测后复测）
 
 > **关于提交历史（先说清楚，免得误会）**
 >
@@ -749,9 +749,9 @@ C. 功能   成本格式化 5 用例 / 原子写+锁 / 真实 LLM 调用
 
 子机器没有登录态，让它带 token 不现实。
 
-解法：这个接口走 `SPEND_REPORT_KEY` 请求头校验，
-接口内部自己比对；不配 key 就允许内网直接上报（默认单机模式够用）。
-它单独在白名单里，不占 RBAC 权限位。
+解法：中心机在 `.env` 配 `SPEND_REPORT_KEY`，子机在 `X-Report-Key` 请求头带同一个值。
+中心没配 key 时直接返回 **403** 拒收，值不匹配返回 **401**；这一校验在
+`web/routers/ledger.py` 的 `usage_report()` 内完成。它单独在白名单里，不占 RBAC 权限位。
 
 ### 前端能看到的
 
@@ -1323,7 +1323,7 @@ docker build --build-arg PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple \
 
 manju/
 ```
-├── src/manju/              产品代码 38,257 行
+├── src/manju/              产品代码 36,454 行
 │   ├── core/               50 个核心模块
 │   │   ├── orchestrator/       编排器包（2,052 行 / 6 个 mixin）
 │   │   ├── store.py            跨进程状态同步
@@ -1349,14 +1349,14 @@ manju/
 │   │   └── ...
 │   ├── plugins/            10 类能力 54 个实现
 │   └── web/                FastAPI 服务（server.py 装配 + routers/ 16 个模块）
-│       ├── server.py 606 行：app 创建 / 中间件 / include_router
-│       ├── routers/        140 个路由按前缀分 12 个文件
+│       ├── server.py 684 行：app 创建 / 中间件 / include_router
+│       ├── routers/        16 个模块承接 140 个路由（按 URL 域拆分）
 │       └── paths/state/deps/helpers  公共设施（路径/单例/依赖/纯工具）
 │
 ├── models/                 本地模型缓存（bge 文本向量 / CLIP / ArcFace）
 ├── Dockerfile              容器镜像（263 MB，数据与模型走挂载）
 ├── .dockerignore           构建排除规则（数据、模型、密钥不进镜像）
-├── docs/               17 份文档（架构/实测边界/使用手册/改造记录）
+├── docs/               文档中心（架构/实测边界/使用手册/改造记录）
 ├── tools/                  实用脚本（安全测试、素材整理、剧本增强）
 ├── projects/               项目数据（剧本、状态、素材）
 ├── assets/                 素材资源（工作流、字体、角色图）
@@ -1370,6 +1370,8 @@ manju/
 │
 └── _archive/               开发过程的实验产物和一次性脚本（可删）
 ```
+
+> 代码统计口径（2027-01-02）：`src/manju/**/*.py` 共 **153 个文件 / 36,454 行**（物理行，含空行；`tools/ops/统计事实.py` 口径）。`server.py` 的 **684 行**按 `tests/test_docs_consistency.py` 的 `split("\n")` 口径（含尾随空行）。
 
 ---
 
