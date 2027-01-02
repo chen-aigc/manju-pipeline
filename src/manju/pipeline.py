@@ -140,7 +140,9 @@ def step_audio(project, chapter):
         line_files, line_durs = [], []
         for k, (role, text, emo) in enumerate(lines):
             # 音色：旁白固定用旁白音色，角色用角色音色
-            if role and role != "旁白":
+            if role == "旁白":
+                voice = tts.voice_for("旁白", project.memory, fallback_role="旁白")
+            elif role:
                 voice = tts.voice_for(role, project.memory, fallback_role="旁白")
             else:
                 # 解析不出角色名时，用这一镜第一个出场角色的音色，

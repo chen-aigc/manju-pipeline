@@ -113,6 +113,7 @@ def make_skeleton(prof, w=832, h=1216, facing="front", out_path=None):
     img = Image.new('RGB', (w, h), (0, 0, 0))
     if prof.get("count", 1) == 0:
         if out_path:
+            os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
             img.save(out_path)
         return img
 
@@ -128,7 +129,7 @@ def make_skeleton(prof, w=832, h=1216, facing="front", out_path=None):
         draw_head_skeleton(img, head_points(sx, sy, ss, w, h, sfacing))
 
     if out_path:
-        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
         img.save(out_path)
     return img
 
